@@ -18,6 +18,7 @@ pub fn run(preference: Preference) -> super::Reply<u64> {
         profile,
         startup: ms(1000),
         freshness: ms(250),
+        restore_after: None,
         bystander: ms(200),
         confirmation: ms(500),
         retry_delay: ms(100),

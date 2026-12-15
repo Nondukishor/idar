@@ -12,6 +12,7 @@ fn settings() -> Settings {
         profile: Profile::Strict,
         startup: ms(800),
         freshness: ms(300),
+        restore_after: Option::None,
         bystander: ms(150),
         confirmation: ms(200),
         retry_delay: ms(50),
@@ -398,4 +399,107 @@ fn liveness_engine_failure_removes_prior_evidence_and_requests_lock() {
     assert!(obs.liveness.is_none());
     assert_eq!(p.step(ms(50), sample(50, obs)), RequestLock);
     assert_eq!(p.status().reason, Some(Reason::InferenceFailed));
+}
+
+fn shield_policy() -> Policy {
+    let mut p = Policy::start(
+        Settings {
+            profile: Profile::Balanced,
+            restore_after: Some(ms(200)),
+            ..settings()
+        },
+        Time::ZERO,
+    )
+    .unwrap();
+    p.step(ms(10), sample(10, owner()));
+    p
+}
+fn extra(t: u64) -> Event {
+    sample(
+        t,
+        Observation {
+            additional_faces: 2,
+            ..owner()
+        },
+    )
+}
+fn covered() -> Policy {
+    let mut p = shield_policy();
+    p.step(ms(20), extra(20));
+    assert_eq!(p.step(ms(170), Tick), Cover);
+    assert_eq!(p.status().state, State::Shielded);
+    p
+}
+#[test]
+fn covers_survive_uncertainty_and_require_stable_fresh_owner() {
+    let mut p = covered();
+    assert_eq!(p.step(ms(190), sample(190, owner())), None);
+    p.step(ms(220), extra(220));
+    p.step(ms(250), sample(250, owner()));
+    p.step(ms(390), sample(390, missing()));
+    assert!(p.status().covered);
+    assert_eq!(p.status().state, State::Uncertain);
+    p.step(ms(410), sample(410, owner()));
+    assert_eq!(p.step(ms(610), Tick), None);
+    assert_eq!(p.step(ms(615), sample(615, owner())), Uncover);
+    assert!(!p.status().covered);
+    assert_eq!(p.status().state, State::Verified);
+}
+#[test]
+fn cover_failure_and_strict_mode_use_lock() {
+    let mut p = covered();
+    assert_eq!(p.step(ms(180), ShieldFailed), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::ShieldFailed));
+    let mut strict = Policy::start(
+        Settings {
+            restore_after: Some(ms(200)),
+            ..settings()
+        },
+        Time::ZERO,
+    )
+    .unwrap();
+    strict.step(ms(10), sample(10, owner()));
+    strict.step(ms(15), AuthorizedMeeting(ms(500)));
+    assert!(strict.status().meeting_until.is_none());
+    strict.step(ms(20), extra(20));
+    assert_eq!(strict.step(ms(170), Tick), RequestLock);
+}
+#[test]
+fn meeting_does_not_disable_owner_deadlines() {
+    let mut p = shield_policy();
+    p.step(ms(20), AuthorizedMeeting(ms(5000)));
+    p.step(ms(30), extra(30));
+    assert_eq!(p.step(ms(180), extra(180)), None);
+    for t in (200..1700).step_by(100) {
+        assert_eq!(p.step(ms(t), sample(t, missing())), None);
+    }
+    assert_eq!(p.step(ms(1700), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::OwnerMissing));
+    assert!(p.status().meeting_until.is_none());
+}
+#[test]
+fn meeting_cannot_extend_itself_and_resumes_confirmation() {
+    let mut p = shield_policy();
+    p.step(ms(11), AuthorizedMeeting(MAX_MEETING + ms(1)));
+    assert!(p.status().meeting_until.is_none());
+    p.step(ms(20), AuthorizedMeeting(ms(400)));
+    p.step(ms(100), extra(100));
+    p.step(ms(110), AuthorizedMeeting(ms(800)));
+    assert_eq!(p.status().meeting_until, Some(ms(420)));
+    assert_eq!(p.step(ms(310), extra(310)), None);
+    assert_eq!(p.step(ms(420), extra(420)), None);
+    assert_eq!(p.step(ms(570), Tick), Cover);
+}
+#[test]
+fn owner_loss_while_covered_and_unlock_do_not_reveal_windows() {
+    let mut p = covered();
+    for t in (200..1700).step_by(100) {
+        p.step(ms(t), sample(t, missing()));
+    }
+    assert_eq!(p.step(ms(1700), Tick), RequestLock);
+    assert_eq!(p.step(ms(1800), SessionLocked), StopCapture);
+    assert_eq!(p.step(ms(2000), SessionUnlocked), RestartCapture);
+    assert!(p.status().covered);
+    p.step(ms(2020), sample(2020, owner()));
+    assert_eq!(p.step(ms(2220), sample(2220, owner())), Uncover);
 }

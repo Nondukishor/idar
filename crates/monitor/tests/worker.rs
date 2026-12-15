@@ -54,6 +54,7 @@ fn start(fail: bool, startup: u64) -> (Worker, Receiver<Notice>) {
         profile: Profile::Strict,
         startup: ms(startup),
         freshness: ms(200),
+        restore_after: None,
         bystander: ms(100),
         confirmation: ms(startup),
         retry_delay: ms(10),
@@ -105,6 +106,10 @@ fn restart_failure_triggers_immediate_request_and_bounded_retry() {
 #[test]
 fn only_session_confirmation_stops_capture() {
     let (worker, rx) = start(false, 10000);
+    assert_eq!(
+        worker.submit(Event::AuthorizedMeeting(Duration::from_secs(60))),
+        Err(WorkerError::Unauthorized)
+    );
     assert_eq!(
         worker.submit(Event::AuthorizedPause(Duration::from_millis(50))),
         Err(WorkerError::Unauthorized)

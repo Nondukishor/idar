@@ -29,6 +29,8 @@ pub enum Operation {
     DeleteEnrollment,
     DisableProtection,
     UpdateProfile,
+    ConfigureShield,
+    Meeting(std::time::Duration),
     ClearActivity,
     ChangeRetention,
     ChangeStartup,
@@ -69,6 +71,16 @@ impl WindowsVerifier {
         use windows_future::IAsyncOperation;
         let pause;
         let prompt = match operation {
+            Operation::ConfigureShield => {
+                "Change the FaceSentinel privacy shield app list or timing"
+            }
+            Operation::Meeting(duration) => {
+                pause = format!(
+                    "Suppress FaceSentinel bystander covers for {} minutes. Owner checks continue.",
+                    duration.as_secs() / 60
+                );
+                &pause
+            }
             Operation::ClearActivity => "Clear FaceSentinel activity history",
             Operation::ChangeRetention => "Change FaceSentinel activity retention",
             Operation::UpdateProfile => "Change your FaceSentinel absence profile",
@@ -109,3 +121,5 @@ pub enum SessionEvent {
 mod session;
 #[cfg(windows)]
 pub use session::{SessionRegistration, WindowsLocker};
+
+pub mod shield;

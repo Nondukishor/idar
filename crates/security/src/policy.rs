@@ -19,6 +19,8 @@ impl Profile {
 /// Caller supplies bounded diagnostic timings. No release policy is selected here.
 #[derive(Clone, Copy)]
 pub struct Settings {
+    /// Set only after consent and configuring a shield adapter. None retains lock-only behavior.
+    pub restore_after: Option<Time>,
     pub profile: Profile,
     pub startup: Time,
     pub freshness: Time,
@@ -36,6 +38,7 @@ pub enum Reason {
     Replacement,
     Spoof,
     AdditionalFace,
+    ShieldFailed,
     CameraFailed,
     InferenceFailed,
     StaleStream,
@@ -53,6 +56,9 @@ pub enum Event {
     Resume,
     /// Internal event only. A caller must authenticate each pause before dispatch.
     AuthorizedPause(Time),
+    AuthorizedMeeting(Time),
+    EndMeeting,
+    ShieldFailed,
     CameraFailed,
     InferenceFailed,
     /// Match and liveness must be computed together for one face in this frame.
@@ -66,6 +72,8 @@ pub enum Event {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Effect {
     None,
+    Cover,
+    Uncover,
     RestartCapture,
     StopCapture,
     RequestLock,
@@ -79,6 +87,8 @@ pub struct Status {
     pub last_failure: Option<Reason>,
     pub attempts: u8,
     pub pause_until: Option<Time>,
+    pub meeting_until: Option<Time>,
+    pub covered: bool,
 }
 
 pub struct Policy {
@@ -90,6 +100,7 @@ pub struct Policy {
     deadline: Option<Time>,
     watchdog: Option<Time>,
     bystander: Option<Time>,
+    alone_since: Option<(Time, u64)>,
     suspended: bool,
     awaiting_confirmation: bool,
 }
@@ -110,7 +121,10 @@ impl Policy {
             config.retry_delay,
             config.max_pause,
         ];
-        if config.attempts == 0
+        if config
+            .restore_after
+            .is_some_and(|d| d.is_zero() || now.checked_add(d).is_none())
+            || config.attempts == 0
             || times
                 .iter()
                 .any(|d| d.is_zero() || now.checked_add(*d).is_none())
@@ -126,6 +140,8 @@ impl Policy {
                 last_failure: None,
                 attempts: 0,
                 pause_until: None,
+                meeting_until: None,
+                covered: false,
             },
             now,
             epoch: now,
@@ -133,6 +149,7 @@ impl Policy {
             deadline: Some(now.saturating_add(config.startup)),
             watchdog: None,
             bystander: None,
+            alone_since: None,
             suspended: false,
             awaiting_confirmation: false,
         })
@@ -145,10 +162,15 @@ impl Policy {
         if self.suspended {
             return None;
         }
-        [self.deadline, self.watchdog, self.bystander]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.deadline,
+            self.watchdog,
+            self.bystander,
+            self.status.meeting_until,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
     fn clear(&mut self) {
         self.watchdog = None;
@@ -156,6 +178,8 @@ impl Policy {
         self.deadline = None;
         self.last = None;
         self.status.pause_until = None;
+        self.status.meeting_until = None;
+        self.alone_since = None;
     }
     fn restart(&mut self) -> Effect {
         self.clear();
@@ -165,6 +189,8 @@ impl Policy {
             last_failure: None,
             attempts: 0,
             pause_until: None,
+            meeting_until: None,
+            covered: self.status.covered,
         };
         self.epoch = self.now;
         self.deadline = Some(self.now.saturating_add(self.config.startup));
@@ -259,8 +285,9 @@ impl Policy {
             return Effect::None;
         }
         // Deadlines take precedence over a late positive match or pause.
-        if self.bystander.is_some_and(|d| now >= d) {
-            return self.lock(Reason::AdditionalFace);
+        if self.status.meeting_until.is_some_and(|d| now >= d) || matches!(event, Event::EndMeeting)
+        {
+            self.status.meeting_until = None;
         }
         if self.deadline.is_some_and(|d| now >= d) {
             return self.lock(if state == Starting {
@@ -272,7 +299,19 @@ impl Policy {
         if self.watchdog.is_some_and(|d| now >= d) {
             return self.lock(Reason::StaleStream);
         }
-        match event {
+        let action = match event {
+            Event::ShieldFailed if self.status.covered => self.lock(Reason::ShieldFailed),
+            Event::AuthorizedMeeting(duration)
+                if state == Verified
+                    && self.bystander.is_none()
+                    && self.status.meeting_until.is_none()
+                    && self.supports_cover()
+                    && !duration.is_zero()
+                    && duration <= MAX_MEETING =>
+            {
+                self.status.meeting_until = now.checked_add(duration);
+                Effect::None
+            }
             Event::Suspend => {
                 self.suspended = true;
                 self.clear();
@@ -299,7 +338,24 @@ impl Policy {
                 observation,
             } => self.sample(captured, sequence, observation),
             _ => Effect::None,
+        };
+        // Process health, identity and absence first, even at the confirmation boundary.
+        if action == Effect::None && self.bystander.is_some_and(|d| now >= d) {
+            self.bystander = None;
+            if !self.supports_cover() {
+                return self.lock(Reason::AdditionalFace);
+            }
+            self.status.covered = true;
+            if self.status.state == Verified {
+                self.status.state = Shielded;
+            }
+            return Effect::Cover;
         }
+        action
+    }
+
+    fn supports_cover(&self) -> bool {
+        matches!(self.config.profile, Profile::Balanced) && self.config.restore_after.is_some()
     }
     fn sample(&mut self, captured: Time, sequence: u64, o: Observation) -> Effect {
         match o.health {
@@ -334,23 +390,49 @@ impl Policy {
         if o.additional_faces == 0 {
             self.bystander = None;
         }
+        if o.additional_faces > 0
+            || o.identity != Identity::Owner
+            || !o.quality_ok
+            || liveness != Liveness::Live
+        {
+            self.alone_since = None;
+        }
         if o.identity != Identity::Owner || !o.quality_ok || liveness != Liveness::Live {
             let expiry = captured.saturating_add(self.config.profile.absence());
             self.deadline = Some(self.deadline.map_or(expiry, |d| d.min(expiry)));
             self.status.state = State::Uncertain;
             return Effect::None;
         }
-        self.status.state = State::Verified;
         self.deadline = None;
-        if o.additional_faces > 0 {
-            // Shielding is unavailable in Phase 3. Use native lock after confirmation.
-            let expiry = *self
-                .bystander
-                .get_or_insert(captured.saturating_add(self.config.bystander));
-            if self.now >= expiry {
-                return self.lock(Reason::AdditionalFace);
+        if self.status.covered {
+            self.status.state = State::Shielded;
+            // Timer ticks alone cannot reveal protected windows. Require another
+            // fresh observation of the same owner track after the stable interval.
+            if o.additional_faces == 0
+                && let Some(wait) = self.config.restore_after
+            {
+                if let Some((since, track)) = self.alone_since
+                    && track == o.track_id
+                {
+                    if captured.saturating_sub(since) >= wait {
+                        self.alone_since = None;
+                        self.status.covered = false;
+                        self.status.state = State::Verified;
+                        return Effect::Uncover;
+                    }
+                } else {
+                    self.alone_since = Some((captured, o.track_id));
+                }
+            }
+        } else {
+            self.status.state = State::Verified;
+            if o.additional_faces > 0 && self.status.meeting_until.is_none() {
+                self.bystander
+                    .get_or_insert(captured.saturating_add(self.config.bystander));
             }
         }
         Effect::None
     }
 }
+
+pub const MAX_MEETING: Time = Time::from_secs(3600);

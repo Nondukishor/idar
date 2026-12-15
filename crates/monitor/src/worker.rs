@@ -1,6 +1,6 @@
 //! One dispatcher owns the policy and locker. The desktop shell does not start it.
 use super::Clock;
-use fs_platform::{ScreenLocker, SessionEvent};
+use fs_platform::{ScreenLocker, SessionEvent, shield::Shield};
 use fs_security::policy::{Effect, Event, Policy, Settings, Status};
 use std::{
     collections::VecDeque,
@@ -32,6 +32,7 @@ type History = Arc<Mutex<VecDeque<Record>>>;
 struct Dispatcher<L, C> {
     policy: Policy,
     locker: L,
+    shield: Option<Box<dyn Shield>>,
     lifecycle: C,
     history: History,
 }
@@ -51,6 +52,18 @@ impl<L: ScreenLocker, C: Lifecycle> Dispatcher<L, C> {
         loop {
             self.publish(now);
             effect = match effect {
+                Effect::Cover => {
+                    if self.shield.as_mut().is_some_and(|s| s.cover().is_ok()) {
+                        break;
+                    }
+                    self.policy.step(now, Event::ShieldFailed)
+                }
+                Effect::Uncover => {
+                    if let Some(s) = self.shield.as_mut() {
+                        s.uncover()
+                    }
+                    break;
+                }
                 Effect::RequestLock if self.locker.request_lock().is_err() => {
                     self.policy.rejected()
                 }
@@ -70,6 +83,14 @@ impl<L: ScreenLocker, C: Lifecycle> Dispatcher<L, C> {
         }
     }
     fn dispatch(&mut self, now: Duration, event: Event) {
+        // A failed cover cannot be cleared by a simultaneous clean sample.
+        if self.policy.status().covered
+            && self.shield.as_ref().is_some_and(|s| s.failed())
+            && !matches!(event, Event::SessionLocked)
+        {
+            let failure = self.policy.step(now, Event::ShieldFailed);
+            self.apply(now, failure);
+        }
         let effect = self.policy.step(now, event);
         self.apply(now, effect);
     }
@@ -94,12 +115,22 @@ impl Worker {
         locker: impl ScreenLocker + Send + 'static,
         lifecycle: impl Lifecycle + Send + 'static,
     ) -> Result<Self, WorkerError> {
+        Self::spawn_with_shield(clock, settings, locker, lifecycle, None)
+    }
+    pub fn spawn_with_shield(
+        clock: impl Clock + Send + 'static,
+        settings: Settings,
+        locker: impl ScreenLocker + Send + 'static,
+        lifecycle: impl Lifecycle + Send + 'static,
+        shield: Option<Box<dyn Shield>>,
+    ) -> Result<Self, WorkerError> {
         let now = clock.now();
         let policy = Policy::start(settings, now).ok_or(WorkerError::Configuration)?;
         let history = History::default();
         let mut dispatcher = Dispatcher {
             policy,
             locker,
+            shield,
             lifecycle,
             history: history.clone(),
         };
@@ -139,7 +170,10 @@ impl Worker {
         })
     }
     pub fn submit(&self, event: Event) -> Result<(), WorkerError> {
-        if matches!(event, Event::AuthorizedPause(_)) {
+        if matches!(
+            event,
+            Event::AuthorizedPause(_) | Event::AuthorizedMeeting(_)
+        ) {
             return Err(WorkerError::Unauthorized);
         }
         self.tx.send(event).map_err(|_| WorkerError::Stopped)
@@ -151,6 +185,24 @@ impl Worker {
             SessionEvent::Suspend => Event::Suspend,
             SessionEvent::Resume => Event::Resume,
         })
+    }
+    #[cfg(windows)]
+    pub async fn request_meeting(
+        &self,
+        verifier: &fs_platform::WindowsVerifier,
+        minutes: u16,
+    ) -> Result<(), WorkerError> {
+        let duration = Duration::from_secs(u64::from(minutes) * 60);
+        if duration.is_zero() || duration > fs_security::policy::MAX_MEETING {
+            return Err(WorkerError::Configuration);
+        }
+        verifier
+            .verify(fs_platform::Operation::Meeting(duration))
+            .await
+            .map_err(|_| WorkerError::Unauthorized)?;
+        self.tx
+            .send(Event::AuthorizedMeeting(duration))
+            .map_err(|_| WorkerError::Stopped)
     }
     #[cfg(windows)]
     pub async fn request_pause(
