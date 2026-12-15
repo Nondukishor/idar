@@ -44,11 +44,52 @@ pub enum Code {
     ProtectionResumed,
 }
 
+/// Why the policy acted, as a persisted code. Kept apart from the policy's own
+/// type so the file format does not change when the policy does.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reason {
+    StartupExpired,
+    OwnerMissing,
+    Replacement,
+    Spoof,
+    AdditionalFace,
+    ShieldFailed,
+    CameraFailed,
+    InferenceFailed,
+    StaleStream,
+    ClockRegression,
+    RequestRejected,
+    ConfirmationTimeout,
+}
+impl From<fs_security::policy::Reason> for Reason {
+    fn from(r: fs_security::policy::Reason) -> Self {
+        use fs_security::policy::Reason as P;
+        match r {
+            P::StartupExpired => Self::StartupExpired,
+            P::OwnerMissing => Self::OwnerMissing,
+            P::Replacement => Self::Replacement,
+            P::Spoof => Self::Spoof,
+            P::AdditionalFace => Self::AdditionalFace,
+            P::ShieldFailed => Self::ShieldFailed,
+            P::CameraFailed => Self::CameraFailed,
+            P::InferenceFailed => Self::InferenceFailed,
+            P::StaleStream => Self::StaleStream,
+            P::ClockRegression => Self::ClockRegression,
+            P::RequestRejected => Self::RequestRejected,
+            P::ConfirmationTimeout => Self::ConfirmationTimeout,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     pub at: u64,
     pub code: Code,
+    /// Older files have no reason; events that are not policy actions never do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -124,6 +165,8 @@ pub enum Change {
     Retention(u16),
     Clear,
     Record(Code),
+    /// Record a policy action with the reason the policy gave for it.
+    Because(Code, Option<Reason>),
     /// Set or forget the protection to restore at launch. Records no event;
     /// turning protection on or off records its own.
     Remember(Option<Remembered>),
@@ -136,6 +179,7 @@ impl Snapshot {
         self.events.truncate(LIMIT);
     }
     fn apply(&mut self, change: Change, now: u64) -> io::Result<()> {
+        let mut reason = None;
         let code = match change {
             Change::Consent(value) => {
                 self.consent = value;
@@ -176,8 +220,19 @@ impl Snapshot {
                 return Ok(());
             }
             Change::Record(code) => code,
+            Change::Because(code, why) => {
+                reason = why;
+                code
+            }
         };
-        self.events.insert(0, Entry { at: now, code });
+        self.events.insert(
+            0,
+            Entry {
+                at: now,
+                code,
+                reason,
+            },
+        );
         self.prune(now);
         Ok(())
     }
@@ -299,6 +354,25 @@ mod tests {
         s.apply(Change::Retention(1), 86699).unwrap();
         assert_eq!(s.events.len(), 1);
         assert!(s.apply(Change::Retention(0), 87000).is_err());
+    }
+    #[test]
+    fn reasons_persist_and_older_entries_still_load() {
+        let mut s = Snapshot::default();
+        let why = Some(fs_security::policy::Reason::OwnerMissing.into());
+        s.apply(Change::Because(Code::LockSubmitted, why), 5)
+            .unwrap();
+        s.apply(Change::Record(Code::Opened), 6).unwrap();
+        let text = serde_json::to_string(&s.events).unwrap();
+        assert_eq!(
+            text,
+            r#"[{"at":6,"code":"opened"},{"at":5,"code":"lockSubmitted","reason":"ownerMissing"}]"#
+        );
+        let old: Vec<Entry> = serde_json::from_str(r#"[{"at":1,"code":"lockFailed"}]"#).unwrap();
+        assert_eq!(old[0].reason, None);
+        assert!(
+            serde_json::from_str::<Vec<Entry>>(r#"[{"at":1,"code":"opened","reason":"bogus"}]"#)
+                .is_err()
+        );
     }
     #[test]
     fn roundtrip_export_and_delete() {

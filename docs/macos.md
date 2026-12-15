@@ -43,6 +43,28 @@ The dashboard shows the folder and lists any that are missing.
 | `face_recognition_sface_2021dec_int8.onnx` | `sourceUrl` of `sface-int8` |
 | `libonnxruntime.dylib` | The ONNX Runtime CPU release for your architecture from Microsoft (tested with 1.23.2). Copy `lib/libonnxruntime.<version>.dylib` to this name. |
 
+A release build also needs two liveness files before it will turn on protection.
+Development builds use them when both are present.
+
+| File | Source |
+|---|---|
+| `minifasnet_v2_2.7_80x80.onnx` | `minifas.onnx` from the conversion in [phase 5](phase5.md#reproduce-the-conversion). |
+| `liveness-bands.txt` | One line, `SPOOF_MAX LIVE_MIN`: the bands you validated with `pad_report` on a consented trial set. There is no default. |
+
+### Release builds
+
+A non-debug `tauri build` bundles these files in the app's resources, and
+the app uses them instead of the folder above. Before Cargo runs,
+`scripts/tauri.mjs` calls `scripts/fetch_models.py`, which downloads YuNet,
+SFace and the ONNX Runtime 1.23.2 archive, converts MiniFASNet V2 from its
+pinned checkpoint, and checks each against its SHA-256 pin. Downloads and
+the conversion environment are cached in `target/model-cache`. Set
+`FS_MODEL_DIR` to a folder of already verified files to skip downloads.
+
+The bands cannot be downloaded. Commit the bands you validated to
+`models/liveness-bands.txt`, or set `FS_LIVENESS_BANDS` to their path.
+The build fails without them.
+
 Every model is checked against its pinned size and SHA-256 before it is
 used. The runtime library is native code that is not pinned yet, so only
 use an official release.
@@ -72,8 +94,10 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 - Same-user malware, administrators and a compromised OS are outside the
   boundary, as on Windows.
 - Monitoring matches against the keychain templates with an uncalibrated
-  0.363 cosine threshold, and runs without liveness in development mode.
-  A release build refuses to arm without a liveness model.
+  0.363 cosine threshold. It runs liveness only when the model and bands
+  are installed, and otherwise only in development mode: a release build
+  refuses to arm without them, before asking for any permission.
+  Enrollment does not run liveness.
 - Locking needs Accessibility permission, and a rebuilt debug app may
   need it granted again.
 - Launch at login uses a LaunchAgent pointing at the app's current path.

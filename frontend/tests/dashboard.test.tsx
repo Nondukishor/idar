@@ -142,6 +142,25 @@ it("does not clear history on cancel or failed verification", async () => {
 	expect(screen.getByText("FaceSentinel opened")).toBeTruthy();
 });
 
+it("shows why a lock was requested in the activity list", async () => {
+	ipc.mockResolvedValue({
+		...base,
+		local: {
+			...base.local,
+			events: [
+				{ at: 1700000000, code: "lockSubmitted", reason: "ownerMissing" },
+				{ at: 1699999000, code: "opened" },
+			],
+		},
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("View all"));
+	expect(
+		screen.getByText("Lock requested").querySelector("small")?.textContent,
+	).toBe("You were out of view for longer than the absence window.");
+	expect(screen.getByText("FaceSentinel opened").querySelector("small")).toBeNull();
+});
+
 it("keeps unavailable liveness explicit in Diagnostics", async () => {
 	render(<App />);
 	await screen.findByText("Protection is off");

@@ -376,3 +376,25 @@ observers and stayed up; protection was not remembered, so nothing armed.
 
 Not run by the agent: turning protection on, a relaunch with protection
 remembered, toggling the login item, or logging out and in.
+
+## Lock reasons in the event log and Linux review — 2026-12-16
+
+Lock requested, lock failed, dry-run lock and protection fault entries now
+store the policy's reason code (for example `ownerMissing`), and Activity
+shows it under the entry. The stored code is a separate storage type so
+the file format does not follow policy changes; entries without a reason
+still load. The working tree also holds earlier uncommitted work: loading MiniFASNet and the
+owner's `liveness-bands.txt` when arming, and bundling models in release
+builds through `scripts/fetch_models.py`.
+
+Wrote the Linux feasibility review, [docs/linux.md](docs/linux.md). No
+Linux adapter was written and nothing ran on Linux.
+
+Checks on Apple Silicon macOS: formatting, Clippy (default and locked
+all-features), Windows cross-target Clippy, 76 Rust tests (3 ignored),
+frontend lint, typecheck and 20 UI tests passed. The reason line in
+Activity was not viewed by the agent.
+
+Still open and not doable by the agent here: Windows hardware runs,
+consented biometric and spoof data, calibration, signing credentials,
+a git remote for hosted CI, and owner-run sessions on macOS.

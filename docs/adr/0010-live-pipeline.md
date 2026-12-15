@@ -13,12 +13,16 @@ only. Three security choices were made by the owner on 2026-12-16:
    Candidates for a real lock (Ctrl+Cmd+Q through CGEvent with
    Accessibility permission, or display sleep with an immediate password
    requirement) are deferred.
-2. **Development liveness.** No MiniFASNet model is installed or
-   calibrated. `policy::Settings::allow_unavailable_liveness` accepts
-   "unavailable" as passing. A confirmed spoof still locks, evidence from
+2. **Liveness.** Arming loads MiniFASNet when both
+   `minifasnet_v2_2.7_80x80.onnx` and `liveness-bands.txt` (`SPOOF_MAX
+   LIVE_MIN`, as validated with `pad_report`) are in the models folder.
+   The app ships no default bands, and one file without the other refuses
+   to arm. Without both, `policy::Settings::allow_unavailable_liveness`
+   accepts "unavailable" as passing. A confirmed spoof still locks, evidence from
    another frame or track is still discarded, and `Policy::start` refuses
    the flag when `debug_assertions` is off, so a release build cannot
-   arm without a liveness model. The dashboard and Diagnostics say so.
+   arm without a liveness model. `arm` checks this before the
+   Accessibility or camera prompt. The dashboard and Diagnostics say so.
 3. **Development threshold.** `matching::DEV_ACCEPT` is 0.363, OpenCV's
    published SFace cosine threshold. The best score over the enrolled
    samples is used. Below `DEV_REJECT` (0.25), a good-quality face is a

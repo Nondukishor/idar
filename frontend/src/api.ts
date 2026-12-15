@@ -63,7 +63,12 @@ export const reasons: Record<string, string> = {
 	requestRejected: "The lock request was rejected.",
 	confirmationTimeout: "The lock was not confirmed in time.",
 };
-export type Entry = { at: number; code: keyof typeof labels };
+/** `reason` is the policy's reason code, recorded with lock and fault events. */
+export type Entry = {
+	at: number;
+	code: keyof typeof labels;
+	reason?: string | null;
+};
 export type Profile = "balanced" | "strict";
 export type Status = {
 	meetingSeconds: number;

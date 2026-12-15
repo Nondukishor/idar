@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+const root = fileURLToPath(new URL("..", import.meta.url));
 const cli = fileURLToPath(new URL("../frontend/node_modules/@tauri-apps/cli/tauri.js", import.meta.url));
 if (!existsSync(cli)) {
   console.error("Install the pinned frontend dependencies with npm --prefix frontend ci.");
@@ -13,6 +14,32 @@ const args = process.argv.slice(2);
 if (args[0] === "build" && args[1] === "--" && args[2] === "--bundles") {
   args.splice(1, 1);
 }
-const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit" });
+
+// Release builds bundle the pinned models, the ONNX Runtime library and the
+// calibrated liveness bands. Debug builds read them from the app data folder.
+if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
+  const end = args.indexOf("--");
+  const own = end === -1 ? args : args.slice(0, end);
+  const flag = own.findIndex((a) => a === "--target" || a === "-t");
+  const target = flag === -1 ? "" : (own[flag + 1] ?? "");
+  const platform = target
+    ? { "aarch64-apple-darwin": "macos-arm64", "x86_64-apple-darwin": "macos-x86_64", "x86_64-pc-windows-msvc": "windows-x64" }[target]
+    : { "darwin-arm64": "macos-arm64", "darwin-x64": "macos-x86_64", "win32-x64": "windows-x64" }[`${process.platform}-${process.arch}`];
+  if (!platform) {
+    console.error(`No bundled models for ${target || `${process.platform}-${process.arch}`}.`);
+    process.exit(1);
+  }
+  const python = process.platform === "win32" ? "python" : "python3";
+  const fetched = spawnSync(python, ["-I", "scripts/fetch_models.py", platform, "target/bundle-models"], { cwd: root, stdio: "inherit" });
+  if (fetched.error) throw fetched.error;
+  if (fetched.status !== 0) process.exit(fetched.status ?? 1);
+  // Paths are relative to src-tauri, where the Tauri config lives.
+  const resources = Object.fromEntries(
+    readdirSync(`${root}/target/bundle-models`).map((f) => [`../target/bundle-models/${f}`, `models/${f}`]),
+  );
+  args.splice(1, 0, "--config", JSON.stringify({ bundle: { resources } }));
+}
+
+const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit", cwd: root });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

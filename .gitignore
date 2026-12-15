@@ -6,6 +6,7 @@ src-tauri/gen/
 .env*
 models/*
 !models/*.json
+!models/liveness-bands.txt
 *.onnx
 *.pth
 *.pem

@@ -119,6 +119,10 @@ pub(crate) const RUNTIME: &str = "libonnxruntime.dylib";
 pub(crate) const RUNTIME: &str = "onnxruntime.dll";
 pub(crate) const DETECTOR: &str = "face_detection_yunet_2023mar.onnx";
 pub(crate) const RECOGNIZER: &str = "face_recognition_sface_2021dec_int8.onnx";
+/// Optional for arming in development; release builds refuse to arm without it.
+pub(crate) const LIVENESS: &str = "minifasnet_v2_2.7_80x80.onnx";
+/// `SPOOF_MAX LIVE_MIN`, the bands the owner validated with `pad_report`.
+pub(crate) const BANDS: &str = "liveness-bands.txt";
 
 #[derive(Clone, Copy, Serialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -144,7 +148,13 @@ pub struct Report {
     hint: Option<&'static str>,
 }
 
+/// Release bundles ship the models in their resources (scripts/fetch_models.py).
+/// Otherwise, as in development, they live in the app data folder.
 pub(crate) fn model_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let bundled = app.path().resource_dir().ok().map(|d| d.join("models"));
+    if let Some(dir) = bundled.filter(|d| d.join(DETECTOR).is_file()) {
+        return Some(dir);
+    }
     app.path()
         .app_local_data_dir()
         .ok()

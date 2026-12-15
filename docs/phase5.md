@@ -1,6 +1,8 @@
 # Passive liveness development and evaluation
 
-The desktop does not run liveness inference. Diagnostics shows it as unavailable.
+Live protection runs liveness inference when the owner installs the converted
+model and calibrated bands (see [macOS setup](macos.md#set-up-the-models)).
+Enrollment does not. Without them, Diagnostics shows liveness as unavailable.
 The Rust adapter implements one RGB model. It cannot establish camera trust,
 guarantee resistance to replay or replace Windows sign-in. There is no default
 production threshold. See [the design decision](adr/0006-liveness.md).

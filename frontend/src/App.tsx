@@ -85,7 +85,10 @@ function Events({ entries }: { entries: Entry[] }) {
 							<Shield />
 						)}
 					</span>
-					<span>{labels[e.code]}</span>
+					<span className="what">
+						{labels[e.code]}
+						{e.reason && <small>{reasons[e.reason] ?? e.reason}</small>}
+					</span>
 					<time dateTime={new Date(e.at * 1000).toISOString()}>
 						{fmt.format(e.at * 1000)}
 					</time>

@@ -46,10 +46,15 @@ pub use live::*;
 #[cfg(any(windows, target_os = "macos"))]
 mod live {
     use super::*;
-    use crate::enroll::{DETECTOR, RECOGNIZER, RUNTIME, missing, model_dir};
+    use crate::enroll::{BANDS, DETECTOR, LIVENESS, RECOGNIZER, RUNTIME, missing, model_dir};
     use crate::platform::{self, DeviceId};
     use fs_camera::{CameraError, Frame, Stream, native};
-    use fs_face_engine::{sface::SFace, yunet::YuNet};
+    use fs_face_engine::{
+        LivenessDetector,
+        minifas::{Bands, MiniFas},
+        sface::SFace,
+        yunet::YuNet,
+    };
     use fs_monitor::{
         CaptureUnavailable, Lifecycle, Worker,
         cadence::{Cadence, Rates},
@@ -64,9 +69,10 @@ mod live {
     };
     use fs_storage::{
         StoreError,
-        desktop::{Change, Code, DesktopStore, Profile as Preference, Remembered},
+        desktop::{Change, Code, DesktopStore, Profile as Preference, Reason as Cause, Remembered},
     };
     use std::{
+        path::Path,
         sync::{
             Arc, Mutex,
             atomic::{AtomicBool, Ordering},
@@ -85,7 +91,8 @@ mod live {
     enum Command {
         Restart,
         Stop,
-        Fault,
+        /// The policy reported a critical fault, with its reason.
+        Fault(Option<Cause>),
         DryRunLock,
         /// A real lock request was posted (true) or refused (false).
         Requested(bool),
@@ -104,8 +111,9 @@ mod live {
         fn stop_capture(&mut self) {
             let _ = self.0.send(Command::Stop);
         }
-        fn critical_fault(&mut self, _: Status) {
-            let _ = self.0.send(Command::Fault);
+        fn critical_fault(&mut self, status: Status) {
+            let why = status.reason.or(status.last_failure).map(Cause::from);
+            let _ = self.0.send(Command::Fault(why));
         }
     }
     /// Dry run never locks: the controller records the request and confirms
@@ -174,7 +182,42 @@ mod live {
             .unwrap_or(true)
     }
 
-    fn settings(preference: Preference) -> Settings {
+    const NO_LIVENESS: &str = "Release builds require the liveness model. Protection stays off.";
+
+    /// Reads `SPOOF_MAX LIVE_MIN`. The app ships no default bands.
+    pub(crate) fn parse_bands(text: &str) -> Option<Bands> {
+        let mut fields = text.split_ascii_whitespace().map(str::parse::<f32>);
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(Ok(spoof_max)), Some(Ok(live_min)), None) => Bands::new(spoof_max, live_min).ok(),
+            _ => None,
+        }
+    }
+
+    /// Which liveness files are installed. Both or neither; one alone is an error.
+    fn liveness_installed(dir: &Path) -> Reply<bool> {
+        match (dir.join(LIVENESS).is_file(), dir.join(BANDS).is_file()) {
+            (true, true) => Ok(true),
+            (false, false) => Ok(false),
+            (true, false) => {
+                Err("The liveness model needs its calibrated bands file. Protection stays off.")
+            }
+            (false, true) => Err(
+                "Liveness bands are installed without the liveness model. Protection stays off.",
+            ),
+        }
+    }
+
+    fn load_liveness(runtime: &Path, dir: &Path) -> Reply<Box<dyn LivenessDetector + Send>> {
+        let bands = std::fs::read_to_string(dir.join(BANDS))
+            .ok()
+            .and_then(|t| parse_bands(&t))
+            .ok_or("The liveness bands file is invalid. Expected SPOOF_MAX LIVE_MIN.")?;
+        let model = MiniFas::load(runtime, &dir.join(LIVENESS), bands)
+            .map_err(|_| "The liveness model failed verification against the manifest.")?;
+        Ok(Box::new(model))
+    }
+
+    fn settings(preference: Preference, liveness: bool) -> Settings {
         let ms = Duration::from_millis;
         let (profile, freshness) = match preference {
             Preference::Strict => (Profile::Strict, ms(400)),
@@ -193,7 +236,8 @@ mod live {
             retry_delay: ms(500),
             attempts: 3,
             max_pause: ms(15 * 60_000),
-            allow_unavailable_liveness: true,
+            // Development only: the policy refuses this in release builds.
+            allow_unavailable_liveness: !liveness,
         }
     }
 
@@ -213,17 +257,25 @@ mod live {
             return Err("Model files are missing. See Setup › Enrollment.");
         }
         let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
+        // Refuse before any permission prompt, not after the camera opens.
+        if !liveness_installed(&dir)? && !cfg!(debug_assertions) {
+            return Err(NO_LIVENESS);
+        }
         let vault = platform::vault(&app)?;
         // Model checks, the template read and the camera prompt can block.
         let (engine, device) = tauri::async_runtime::spawn_blocking(move || {
-            if !dry_run {
-                platform::lock_access()?;
-            }
             let runtime = dir.join(RUNTIME);
             let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
                 .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
             let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
                 .map_err(|_| "The recognition model failed verification against the manifest.")?;
+            let liveness = match liveness_installed(&dir)? {
+                true => Some(load_liveness(&runtime, &dir)?),
+                false => None,
+            };
+            if !dry_run {
+                platform::lock_access()?;
+            }
             let (templates, _) = vault.load().map_err(|e| match e {
                 StoreError::Missing => "Enroll your face before turning on protection.",
                 StoreError::Corrupt | StoreError::InvalidEnrollment => {
@@ -241,7 +293,7 @@ mod live {
                 .and_then(|d| d.into_iter().next())
                 .map(|(id, _)| id)
                 .ok_or("No camera was found.")?;
-            let engine = Engine::new(detector, recognizer, None, matcher, Gates::DEVELOPMENT);
+            let engine = Engine::new(detector, recognizer, liveness, matcher, Gates::DEVELOPMENT);
             Ok::<_, &'static str>((engine, device))
         })
         .await
@@ -252,17 +304,22 @@ mod live {
         if slot.is_some() {
             return Err("Protection is already on.");
         }
-        let settings = settings(preference);
+        let liveness = engine.has_liveness();
+        let settings = settings(preference, liveness);
         let origin = Instant::now();
         let (tx, rx) = channel();
-        let liveness = engine.has_liveness();
         let locker = if dry_run {
             Locker::DryRun(tx.clone())
         } else {
             Locker::Real(tx.clone())
         };
-        let worker = Worker::spawn(origin, settings, locker, Hooks(tx.clone()))
-            .map_err(|_| "Release builds require the liveness model. Protection stays off.")?;
+        let worker = Worker::spawn(origin, settings, locker, Hooks(tx.clone())).map_err(|_| {
+            if liveness {
+                "Protection could not start."
+            } else {
+                NO_LIVENESS
+            }
+        })?;
         let beats = Beats::default();
         let mut watchdog = Watchdog::new(WATCHDOG, origin.elapsed()).ok_or(BUSY)?;
         watchdog.capture = beats.capture.clone();
@@ -539,12 +596,13 @@ mod live {
                 match rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(Command::Restart) => self.start(),
                     Ok(Command::Stop) => self.stop(),
-                    Ok(Command::Fault) => {
+                    Ok(Command::Fault(why)) => {
                         self.stop();
-                        let _ = crate::save(&self.app, Change::Record(Code::ProtectionFault));
+                        let _ = crate::save(&self.app, Change::Because(Code::ProtectionFault, why));
                     }
                     Ok(Command::DryRunLock) => {
-                        let _ = crate::save(&self.app, Change::Record(Code::DryRunLock));
+                        let why = self.lock_reason();
+                        let _ = crate::save(&self.app, Change::Because(Code::DryRunLock, why));
                         // Confirm as a session lock so the policy stops capture
                         // and waits for an unlock, as it would after a real lock.
                         let _ = self
@@ -557,7 +615,8 @@ mod live {
                         } else {
                             Code::LockFailed
                         };
-                        let _ = crate::save(&self.app, Change::Record(code));
+                        let why = self.lock_reason();
+                        let _ = crate::save(&self.app, Change::Because(code, why));
                     }
                     Ok(Command::Session(event)) => {
                         let _ = self.worker.session(event);
@@ -579,6 +638,15 @@ mod live {
             // Stop supervision before the worker handles go away.
             self.supervisor = None;
             self.stop();
+        }
+        /// The policy publishes its status before it calls the locker, so the
+        /// latest status names why this lock was requested.
+        fn lock_reason(&self) -> Option<Cause> {
+            self.worker
+                .status()
+                .filter(|s| s.state == State::LockRequested)
+                .and_then(|s| s.reason)
+                .map(Cause::from)
         }
         fn refresh_tray(&mut self) {
             if self.supervisor.is_none() {
@@ -712,5 +780,31 @@ mod other {
     }
     pub fn view(_: &AppHandle) -> Option<View> {
         None
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::live::parse_bands;
+    use fs_face_engine::Liveness;
+
+    #[test]
+    fn bands_file_takes_exactly_two_ordered_probabilities() {
+        let bands = parse_bands("0.2 0.8\n").unwrap();
+        assert_eq!(bands.classify(0.9), Liveness::Live);
+        assert_eq!(bands.classify(0.1), Liveness::Spoof);
+        assert_eq!(bands.classify(0.5), Liveness::Unavailable);
+        for bad in [
+            "",
+            "0.2",
+            "0.8 0.2",
+            "0.5 0.5",
+            "0.2 0.8 0.9",
+            "0.2 x",
+            "-1 0.8",
+            "0.2 NaN",
+        ] {
+            assert!(parse_bands(bad).is_none(), "{bad:?}");
+        }
     }
 }

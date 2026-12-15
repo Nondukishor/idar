@@ -157,7 +157,7 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (updated after timed pause and the macOS disk image script)
+### Status — 2026-12-16 (updated after lock reasons in the event log and the Linux review)
 Legend: [x] done · [ ] still open. Details in `PROGRESS.md`; decisions in `docs/adr/`.
 
 Phase 0 is the only phase gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. macOS (Phase 8, brought forward) now runs real protection end to end in code, but the owner has not yet exercised it on hardware. What is left:
@@ -180,7 +180,7 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
   - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
   - [x] Critical fault surfaced in dashboard and tray and recorded in the event log (macOS).
   - [x] Authenticated timed pause with tray countdown (macOS and Windows): tray Pause protection › 5/10/15 minutes after Touch ID/password or Windows Hello; camera off while paused; countdown in tray; auto-resume or Resume now re-verifies; paused/resumed recorded. Not yet exercised by the owner on either OS.
-  - [ ] Event log records only codes (on/off, lock requested/failed, dry-run lock, fault); per-transition reasons are shown live but not persisted.
+  - [x] Event log records the policy's reason code with lock requested/failed, dry-run lock and fault entries (no frames, embeddings or titles); Activity shows it. Older entries without a reason still load. Transitions that do not act (Verified ↔ Uncertain) are still shown live only.
 - **4 — Desktop MVP**
   - [ ] Visual review and native tray interaction (not done by the agent).
   - [ ] Windows checklist: authorization denials, startup opt-in/reversal, lock confirmation, recovery.
@@ -189,7 +189,8 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
 - **5 — Liveness**
   - [ ] Consented PAD corpus: measured APCER/BPCER/nonresponse by attack type, lighting, virtual camera; held-out calibration; publish limitations.
   - [ ] MiniFASNet checkpoint licensing review.
-  - [ ] Ship and load the liveness model in the app (none is installed on macOS; monitoring runs in development mode).
+  - [x] Load the liveness model when arming (macOS and Windows): MiniFASNet plus owner-supplied `liveness-bands.txt`; release refuses to arm without both, before any permission prompt.
+  - [ ] Ship the liveness model with the app (blocked on checkpoint licensing and calibrated bands); run liveness during enrollment.
 - **6 — Privacy shield**
   - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
   - [ ] Authentication and tray expiry of meeting mode on Windows.
@@ -207,9 +208,11 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
   - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item, pinned ONNX Runtime dylib.
-  - [ ] Local unsigned disk image: `pnpm run tauri build -- --bundles dmg` from the root (root `package.json`, `scripts/tauri.mjs`, `src-tauri/tauri.macos.conf.json`; Tauri build hooks now run from the repository root). No `.dmg` produced yet: the last attempt left only `bundle_dmg.sh` and a 458-byte `FaceSentinel.icns` in `target/release/bundle/dmg/`; check the icon source and rerun.
+  - [x] Local unsigned disk image: `pnpm run tauri build -- --bundles dmg` from the root produces `target/release/bundle/dmg/FaceSentinel_0.1.0_aarch64.dmg` (3.3 MiB; verified, mounts with `FaceSentinel.app` and an `Applications` link). The 458-byte `.icns` comes from the 64×64 placeholder `icons/icon.png`.
+  - [ ] Real app icon (1024×1024 source) before any release build.
   - [ ] Agent-verified view of the enrollment preview/face box and live dashboard.
-  - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.
+  - [x] Linux feasibility review: [docs/linux.md](docs/linux.md) (GNOME/Plasma under logind with Secret Service and polkit; no shield on Wayland). Not run on Linux.
+  - [ ] Linux adapters (logind lock and confirmation, Secret Service, polkit prompt, V4L2 capture, autostart) — not started; owner to choose target desktops and approve D-Bus crates.
 
 ## 15. Test and benchmark matrix
 Unit: normalization, cosine, NMS, alignment, malformed tensors, NaN handling, policy transitions, monotonic deadlines, config migrations, retention.
