@@ -394,7 +394,7 @@ it("shows verification and safety details without development labels", async () 
 	await screen.findByText("Protection is on");
 	expect(screen.queryByText(/Development build|Development mode/i)).toBeNull();
 	expect(screen.queryByText(/match threshold|0\.363|uncalibrated/i)).toBeNull();
-	expect(screen.getByText(/Dry-run lock · Liveness unavailable/)).toBeTruthy();
+	expect(screen.queryByText(/Dry-run lock|Liveness unavailable/i)).toBeNull();
 	expect(screen.getByText("Just now")).toBeTruthy();
 	expect(screen.queryByText("Turn on protection")).toBeNull();
 	expect(screen.queryByText("Resume monitoring")).toBeNull();
@@ -408,6 +408,20 @@ it("shows verification and safety details without development labels", async () 
 	expect(
 		screen.getByText("Automatic locking").nextElementSibling?.textContent,
 	).toBe("Dry run · verified");
+});
+
+it("keeps dry-run mode and active liveness in Diagnostics", async () => {
+	const status = live("verified");
+	status.monitor.liveness = true;
+	ipc.mockResolvedValue(status);
+	render(<App />);
+	await screen.findByText("Protection is on");
+	expect(screen.queryByText(/Dry-run lock|Liveness on/i)).toBeNull();
+	fireEvent.click(button("Diagnostics"));
+	expect(screen.getByText("Dry run · verified")).toBeTruthy();
+	expect(
+		screen.getByText("Passive liveness").nextElementSibling?.textContent,
+	).toBe("On");
 });
 
 it("explains a dry-run lock and offers resume and turn off", async () => {
@@ -431,7 +445,9 @@ it("explains a real lock and waits for macOS", async () => {
 	render(<App />);
 	await screen.findByText("Locking");
 	expect(screen.getByText(/Waiting for macOS to confirm/)).toBeTruthy();
-	expect(screen.getByText(/Real lock/)).toBeTruthy();
+	expect(screen.queryByText(/Real lock/)).toBeNull();
+	fireEvent.click(button("Diagnostics"));
+	expect(screen.getByText("Real lock · lockRequested")).toBeTruthy();
 	cleanup();
 	ipc.mockResolvedValue(live("locked", "ownerMissing", false));
 	render(<App />);

@@ -428,15 +428,6 @@ export function App() {
 															? "Turn on protection to watch for you with the camera. Windows locks your session when you step away."
 															: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
 											</p>
-											{live && (
-												<p className="banner">
-													{status.distribution && status.recognitionProfile
-														? `${status.recognitionProfile} · `
-														: ""}
-													{live.dryRun ? "Dry-run lock" : "Real lock"} ·
-													Liveness {live.liveness ? "on" : "unavailable"}
-												</p>
-											)}
 											<div className="actions">
 												{armed ? (
 													<>

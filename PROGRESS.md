@@ -539,3 +539,6 @@ Frontend lint, tests, type checking, DMG build and checksum passed.
 The dashboard now shows lock mode and liveness. Diagnostics retains the
 match threshold and calibration status. Regression tests, lint, type
 checking and the Apple Silicon DMG build and checksum passed.
+
+Removed the dashboard mode and liveness banner. Diagnostics retains both
+values. Frontend tests, lint, type check and DMG verification passed.
