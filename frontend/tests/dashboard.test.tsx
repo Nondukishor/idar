@@ -73,7 +73,9 @@ it("requires explicit consent and verification before Windows enrollment", async
 	expect(ipc).toHaveBeenCalledWith("set_consent", { enabled: true });
 	fireEvent.click(button("Verify with Windows"));
 	await screen.findByText("Enroll your face");
-	expect(screen.getByText(/verify with Windows Hello or your PIN/)).toBeTruthy();
+	expect(
+		screen.getByText(/verify with Windows Hello or your PIN/),
+	).toBeTruthy();
 	// Nothing touches the camera until the owner starts enrollment.
 	expect(ipc.mock.calls.map(([name]) => name)).toEqual([
 		"get_status",
@@ -158,7 +160,9 @@ it("shows why a lock was requested in the activity list", async () => {
 	expect(
 		screen.getByText("Lock requested").querySelector("small")?.textContent,
 	).toBe("You were out of view for longer than the absence window.");
-	expect(screen.getByText("FaceSentinel opened").querySelector("small")).toBeNull();
+	expect(
+		screen.getByText("FaceSentinel opened").querySelector("small"),
+	).toBeNull();
 });
 
 it("keeps unavailable liveness explicit in Diagnostics", async () => {
@@ -186,7 +190,7 @@ it("requires separate consent before saving executable paths", async () => {
 		consent: true,
 	});
 });
-it("lets macOS choose apps to hide but keeps meetings Windows-only", async () => {
+it("lets macOS choose apps to hide and requires protection for meetings", async () => {
 	ipc.mockResolvedValue({ ...base, windows: false, platform: "macos" });
 	render(<App />);
 	await screen.findByText("Protection is off");
@@ -242,7 +246,9 @@ it("enrolls on macOS with a fresh prompt for start and save", async () => {
 		}),
 	);
 	await screen.findByText("Enroll your face");
-	expect(screen.getByText(/liveness check is off/)).toBeTruthy();
+	expect(
+		screen.getByText(/Each sample must pass a liveness check/),
+	).toBeTruthy();
 	fireEvent.click(button("Verify and start"));
 	await screen.findByText("Save your enrollment");
 	fireEvent.click(button("Verify and save"));
@@ -351,11 +357,7 @@ const mac = {
 	startup: null,
 	local: { ...base.local, consent: true },
 };
-const live = (
-	state: string,
-	reason: string | null = null,
-	dryRun = true,
-) => ({
+const live = (state: string, reason: string | null = null, dryRun = true) => ({
 	...mac,
 	armed: true,
 	cameraActive: state !== "locked",
@@ -481,12 +483,146 @@ it("shows the pause countdown and resumes early on Windows", async () => {
 			pauseSeconds: 245,
 		},
 	};
-	ipc.mockReset().mockImplementation(async (name: string) =>
-		name === "get_status" ? paused : null,
-	);
+	ipc
+		.mockReset()
+		.mockImplementation(async (name: string) =>
+			name === "get_status" ? paused : null,
+		);
 	render(<App />);
 	await screen.findByText("Paused · 4:05 left");
 	fireEvent.click(button("Resume now"));
 	await screen.findByText(/Monitoring resumed/);
 	expect(ipc).toHaveBeenCalledWith("resume_monitoring", undefined);
+});
+
+it("uses a stable Mac camera ID and shows a disconnected selection", async () => {
+	const current = { ...mac, local: { ...mac.local, cameraId: "gone" } };
+	ipc.mockResolvedValue(current);
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	expect(ipc.mock.calls.some(([cmd]) => cmd === "list_cameras")).toBe(false);
+	ipc.mockResolvedValueOnce([
+		["first", "USB"],
+		["second", "USB"],
+	]);
+	fireEvent.click(button("List cameras"));
+	await screen.findByText(/Saved camera unavailable/);
+	expect(button("Verify and save camera").disabled).toBe(true);
+	fireEvent.change(screen.getByLabelText(/Camera for enrollment/), {
+		target: { value: "second" },
+	});
+	ipc.mockRejectedValueOnce("Verification canceled");
+	fireEvent.click(button("Verify and save camera"));
+	await screen.findByText("Verification canceled");
+	expect(ipc).toHaveBeenCalledWith("select_camera", { id: "second" });
+	expect(screen.getByText(/Saved camera unavailable/)).toBeTruthy();
+});
+
+it("starts an authenticated live meeting only with a verified Mac owner", async () => {
+	const verified = {
+		...live("verified", null, false),
+		local: {
+			...mac.local,
+			shield: { ...mac.local.shield, apps: ["/Applications/Test.app"] },
+		},
+	};
+	ipc.mockResolvedValue(verified);
+	render(<App />);
+	await screen.findByText("Protection is on");
+	fireEvent.click(button("Settings"));
+	expect(button("List cameras").disabled).toBe(true);
+	expect(button("List open apps").disabled).toBe(true);
+	expect(button("Verify and start meeting").disabled).toBe(false);
+	fireEvent.change(screen.getByLabelText("Duration"), {
+		target: { value: "30" },
+	});
+	ipc
+		.mockResolvedValueOnce(null)
+		.mockResolvedValue({ ...verified, meetingSeconds: 1800 });
+	fireEvent.click(button("Verify and start meeting"));
+	await screen.findByText("30:00 remaining");
+	expect(ipc).toHaveBeenCalledWith("set_meeting", { minutes: 30 });
+	expect(button("End meeting").disabled).toBe(false);
+});
+
+it("distinguishes a Mac dry shield from actual hiding", async () => {
+	ipc.mockResolvedValue(live("shielded"));
+	render(<App />);
+	await screen.findByText("Would hide selected apps");
+	screen.getByText(/No apps were hidden/);
+});
+
+it("keeps protection on when Mac verification for turning it off is canceled", async () => {
+	ipc.mockResolvedValue(live("verified", null, false));
+	render(<App />);
+	await screen.findByText("Protection is on");
+	ipc.mockRejectedValueOnce("Verification denied");
+	fireEvent.click(button("Turn off protection"));
+	await screen.findByText("Verification denied");
+	screen.getByText("Protection is on");
+	expect(ipc).toHaveBeenCalledWith("disarm", undefined);
+});
+
+it("preserves an existing Mac enrollment on canceled replacement or deletion", async () => {
+	let attempts = 0;
+	ipc.mockReset().mockImplementation(async (name: string) => {
+		if (name === "get_status") return mac;
+		if (name === "enrollment_status")
+			return {
+				supported: true,
+				enrolled: true,
+				missing: [],
+				phase: "idle",
+				samples: 0,
+				target: 7,
+				hint: null,
+			};
+		if (name === "begin_enrollment" || name === "delete_enrollment")
+			throw new Error(`Prompt canceled ${++attempts}`);
+		return null;
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Continue setup"));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Verify with Touch ID or password",
+		}),
+	);
+	await screen.findByText("Your face is enrolled");
+	fireEvent.click(button("Replace enrollment"));
+	await screen.findByText(/Prompt canceled 1/);
+	fireEvent.click(button("Delete enrollment"));
+	await screen.findByText(/Prompt canceled 2/);
+	screen.getByText("Your face is enrolled");
+	expect(ipc.mock.calls.map(([name]) => name)).not.toContain(
+		"commit_enrollment",
+	);
+});
+
+it("discards unfinished Mac enrollment when leaving Setup", async () => {
+	ipc.mockReset().mockImplementation(async (name: string) => {
+		if (name === "get_status") return mac;
+		if (name === "enrollment_status")
+			return {
+				supported: true,
+				enrolled: false,
+				missing: [],
+				phase: "capturing",
+				samples: 1,
+				target: 7,
+				hint: null,
+			};
+		return null;
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Continue setup"));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Verify with Touch ID or password",
+		}),
+	);
+	await screen.findByText("Capturing samples");
+	fireEvent.click(button("Settings"));
+	expect(ipc).toHaveBeenCalledWith("cancel_enrollment");
 });

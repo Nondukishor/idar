@@ -78,7 +78,9 @@ export function Enrollment({
 	const store = mac
 		? "your login keychain"
 		: "a file encrypted for your Windows account";
-	const verifier = mac ? "Touch ID or your password" : "Windows Hello or your PIN";
+	const verifier = mac
+		? "Touch ID or your password"
+		: "Windows Hello or your PIN";
 	const [report, set] = useState<Report>();
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const load = useCallback(async () => {
@@ -91,6 +93,15 @@ export function Enrollment({
 	useEffect(() => {
 		load();
 	}, [load]);
+	// Leaving Setup ends any in-flight Mac capture and discards unsaved samples.
+	useEffect(() => {
+		if (!mac) return;
+		window.addEventListener("focus", load);
+		return () => {
+			window.removeEventListener("focus", load);
+			void invoke("cancel_enrollment").catch(() => {});
+		};
+	}, [mac, load]);
 	const capturing = report?.phase === "capturing";
 	useEffect(() => {
 		if (!capturing) return;
@@ -136,11 +147,12 @@ export function Enrollment({
 		);
 	const caveat = (
 		<p className="banner">
-			Development build: the liveness check is off and thresholds are not
-			calibrated. A photo or video of you might pass. Protection stays off.
+			{mac
+				? "Each sample must pass a liveness check. Thresholds are still experimental. Choose a camera in Settings if you have more than one."
+				: "Development build: the liveness check is off and thresholds are not calibrated. A photo or video of you might pass. Protection stays off."}
 		</p>
 	);
-	if (report.missing.length)
+	if (report.missing.length && (!mac || !report.enrolled))
 		return (
 			<>
 				<FolderOpen />
@@ -210,8 +222,7 @@ export function Enrollment({
 				<h2>Save your enrollment</h2>
 				<p>
 					{report.samples} samples were collected and the camera is off. Saving
-					stores the face templates in {store}, and it asks you to verify
-					again.
+					stores the face templates in {store}, and it asks you to verify again.
 				</p>
 				{caveat}
 				<div className="actions">
@@ -251,12 +262,18 @@ export function Enrollment({
 					? `Templates for one face are stored in ${store} on this computer. Replacing or deleting them requires ${verifier}.`
 					: `After you verify with ${verifier}, FaceSentinel turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
 			</p>
+			{mac && report.missing.length > 0 && (
+				<p role="alert">
+					Replace the missing model files before enrolling again. You can still
+					delete your enrollment.
+				</p>
+			)}
 			{caveat}
 			<div className="actions">
 				<button
 					type="button"
 					className="primary"
-					disabled={busy}
+					disabled={busy || (mac && report.missing.length > 0)}
 					onClick={start}
 				>
 					{report.enrolled ? "Replace enrollment" : "Verify and start"}
@@ -265,9 +282,7 @@ export function Enrollment({
 					<button
 						type="button"
 						disabled={busy}
-						onClick={() =>
-							act("delete_enrollment", "Enrollment deleted.")
-						}
+						onClick={() => act("delete_enrollment", "Enrollment deleted.")}
 					>
 						<Trash2 />
 						Delete enrollment

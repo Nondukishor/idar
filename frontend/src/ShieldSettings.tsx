@@ -18,26 +18,30 @@ export function ShieldSettings({
 	const [restoreMs, restore] = useState(saved.restoreMs);
 	const [minutes, duration] = useState(15);
 	const active = status.meetingSeconds > 0;
-	// Windows covers app windows; macOS hides whole apps. Meeting
-	// simulation stays Windows-only.
-	const selectable = status.windows || status.platform === "macos";
-	const locked = busy || !selectable || active;
+	const mac = status.platform === "macos";
+	const selectable = status.windows || mac;
+	const locked = busy || !selectable || active || (mac && status.armed);
+	const meetingReady = mac
+		? status.armed && status.monitor?.state === "verified"
+		: status.windows;
 	const strict = status.local.profile === "strict";
 	return (
 		<>
 			<section className="card shield-settings">
 				<h2>Privacy shield</h2>
 				<p>
-					Simulation only. An additional face suggests a potential bystander. It
-					cannot tell who is looking at your screen. Monitoring stays off.
+					{mac
+						? "An additional face can indicate a bystander. Balanced hides whole apps until you are verified alone again. Strict and an empty selection request a lock."
+						: "Simulation only. Balanced covers selected apps. Strict and an empty selection request a lock."}
 				</p>
 				<p>
-					{strict
-						? "Strict requests a lock whenever a bystander is confirmed."
-						: "Balanced covers selected apps. With no saved apps, it requests a lock."}{" "}
-					Covers may leave screenshots, screen shares, thumbnails and remote
-					sessions exposed.
+					{mac
+						? "Hidden apps may still appear in the Dock, app switcher or screen sharing. Dry runs simulate hiding."
+						: "Covers may leave screenshots, screen shares, thumbnails and remote sessions exposed."}
 				</p>
+				{mac && status.armed && (
+					<p>Turn off protection to edit these settings.</p>
+				)}
 				<div className="actions">
 					<button
 						type="button"
@@ -135,7 +139,9 @@ export function ShieldSettings({
 									consent,
 								});
 								agree(false);
-								return "Privacy settings saved. Monitoring remains off.";
+								return mac
+									? "Privacy settings saved. They apply when protection starts."
+									: "Privacy settings saved. Monitoring remains off.";
 							})
 						}
 					>
@@ -155,11 +161,11 @@ export function ShieldSettings({
 				</div>
 			</section>
 			<section className="card">
-				<h2>Meeting simulation</h2>
+				<h2>{mac ? "Meeting mode" : "Meeting simulation"}</h2>
 				<p>
-					Requires Balanced and a saved app. Windows verification temporarily
-					pauses bystander covers. Owner absence still triggers a simulated
-					lock.
+					{mac
+						? "With Balanced and a saved app, start a meeting while verified. Touch ID or your password pauses app hiding only. Owner absence, spoof and camera failure checks continue."
+						: "Requires Balanced and a saved app. Windows verification temporarily pauses bystander covers. Owner absence still triggers a simulated lock."}
 				</p>
 				<div className="actions">
 					{active ? (
@@ -171,7 +177,7 @@ export function ShieldSettings({
 						<label>
 							Duration{" "}
 							<select
-								disabled={locked}
+								disabled={busy || !meetingReady}
 								value={minutes}
 								onChange={(e) => duration(Number(e.target.value))}
 							>
@@ -187,15 +193,16 @@ export function ShieldSettings({
 						type="button"
 						disabled={
 							busy ||
-							!status.windows ||
-							(!active && (strict || !saved.apps.length))
+							(!active && (!meetingReady || strict || !saved.apps.length))
 						}
 						onClick={() =>
 							run(async () => {
 								await execute("set_meeting", { minutes: active ? 0 : minutes });
 								return active
 									? "Meeting ended."
-									: "Meeting simulation started.";
+									: mac
+										? "Meeting started. Owner checks continue."
+										: "Meeting simulation started.";
 							})
 						}
 					>

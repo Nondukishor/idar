@@ -1,3 +1,4 @@
+import { CameraChoice } from "./CameraChoice";
 import { ShieldSettings } from "./ShieldSettings";
 import { Enrollment } from "./Enrollment";
 import { useEffect, useState, useRef, useCallback } from "react";
@@ -108,11 +109,8 @@ const ago = (ms: number | null | undefined) =>
 				: `${Math.round(ms / 60_000)} min ago`;
 
 /** Headline and explanation for the live protection state. */
-function describe(
-	m: LiveMonitor,
-	os: string,
-): { title: string; text: string } {
-	const why = m.reason ? reasons[m.reason] ?? m.reason : "";
+function describe(m: LiveMonitor, os: string): { title: string; text: string } {
+	const why = m.reason ? (reasons[m.reason] ?? m.reason) : "";
 	switch (m.state) {
 		case "starting":
 			return {
@@ -122,7 +120,14 @@ function describe(
 		case "verified":
 			return {
 				title: "Protection is on",
-				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the tray icon menu."
+				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the tray icon menu.",
+			};
+		case "shielded":
+			return {
+				title: m.dryRun ? "Would hide selected apps" : "Privacy shield active",
+				text: m.dryRun
+					? "Dry run. No apps were hidden."
+					: "Selected apps stay hidden until you are verified alone again.",
 			};
 		case "uncertain":
 			return {
@@ -217,7 +222,8 @@ export function App() {
 			working(false);
 		}
 	}
-	const meetingActive = Boolean(status?.meetingSeconds) || Boolean(status?.armed);
+	const meetingActive =
+		Boolean(status?.meetingSeconds) || Boolean(status?.armed);
 	useEffect(() => {
 		if (!meetingActive) return;
 		const timer = window.setInterval(refresh, 1000);
@@ -239,7 +245,8 @@ export function App() {
 	const arm = (mode = dryRun) =>
 		run(async () => {
 			await execute("arm", { dryRun: mode });
-			const kept = " It stays on after FaceSentinel restarts until you turn it off.";
+			const kept =
+				" It stays on after FaceSentinel restarts until you turn it off.";
 			return mode
 				? `Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.${kept}`
 				: `Protection is on. Your Mac locks when you step away.${kept}`;
@@ -407,7 +414,16 @@ export function App() {
 												<i />
 												Protection status
 											</div>
-											<h2>{live ? describe(live, os).title : "Protection is off"}</h2>
+											<h2>
+												{live ? describe(live, os).title : "Protection is off"}
+											</h2>
+											{mac && meetingActive && status.meetingSeconds > 0 && (
+												<p>
+													Meeting · {Math.floor(status.meetingSeconds / 60)}:
+													{String(status.meetingSeconds % 60).padStart(2, "0")}{" "}
+													remaining · Owner checks continue
+												</p>
+											)}
 											<p>
 												{live
 													? describe(live, os).text
@@ -415,14 +431,14 @@ export function App() {
 														? "Turn on protection to watch for you with the camera. Your Mac locks when you step away. The first time, macOS asks you to allow FaceSentinel under Accessibility so it can lock the screen."
 														: windows
 															? "Turn on protection to watch for you with the camera. Windows locks your session when you step away."
-														: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
+															: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
 											</p>
 											{live && (
 												<p className="banner">
 													Development mode ·{" "}
-													{live.dryRun ? "Dry-run lock" : "Real lock"} · Liveness{" "}
-													{live.liveness ? "on" : "unavailable"} · Match
-													threshold {live.threshold} (uncalibrated)
+													{live.dryRun ? "Dry-run lock" : "Real lock"} ·
+													Liveness {live.liveness ? "on" : "unavailable"} ·
+													Match threshold {live.threshold} (uncalibrated)
 												</p>
 											)}
 											<div className="actions">
@@ -470,7 +486,9 @@ export function App() {
 																		type="checkbox"
 																		checked={dryRun}
 																		disabled={unavailable}
-																		onChange={(e) => setDryRun(e.target.checked)}
+																		onChange={(e) =>
+																			setDryRun(e.target.checked)
+																		}
 																	/>
 																	Dry run (log lock requests, don't lock)
 																</label>
@@ -564,8 +582,9 @@ export function App() {
 													an encrypted face template on this computer.
 												</p>
 												<p>
-													This build only records your choice. It cannot open
-													the camera for enrollment or turn on monitoring.
+													{mac
+														? "Consent allows camera use for enrollment and monitoring. Choose a camera in Settings if you have more than one."
+														: "This build only records your choice. It cannot open the camera for enrollment or turn on monitoring."}
 												</p>
 												{local.consent ? (
 													<button
@@ -705,6 +724,9 @@ export function App() {
 							)}
 							{page === "Settings" && (
 								<>
+									{mac && (
+										<CameraChoice status={status} busy={busy} run={run} />
+									)}
 									<section className="card">
 										<h2>Absence profile</h2>
 										<p>
@@ -833,7 +855,7 @@ export function App() {
 										<p>
 											Only timestamps and event codes are stored. Export
 											replaces the previous local JSON export. Changing
-											retention or clearing history requires Windows
+											retention or clearing history requires {os}
 											verification.
 										</p>
 									</section>
@@ -855,9 +877,11 @@ export function App() {
 												"Desktop runtime": desktop
 													? `FaceSentinel ${status.version}`
 													: "Browser preview",
-												"Windows integration": windows
-													? "Windows detected"
-													: "Unsupported platform",
+												"System integration": mac
+													? "macOS detected"
+													: windows
+														? "Windows detected"
+														: "Unsupported platform",
 												"Camera consent": local.consent
 													? "Recorded"
 													: "Not granted",
@@ -871,7 +895,7 @@ export function App() {
 														? "On"
 														: "Unavailable · accepted in development mode only",
 												"Automatic locking": live
-													? `Dry run · ${live.state}`
+													? `${live.dryRun ? "Dry run" : "Real lock"} · ${live.state}`
 													: "Off",
 												"Last owner verification": ago(live?.lastOwnerMs),
 											}).map(([term, value]) => (
@@ -907,20 +931,22 @@ export function App() {
 									<ShieldOff />
 									<h2>Keep access to your computer</h2>
 									<p>
-										Use Windows sign-in to unlock your session. FaceSentinel
-										cannot sign you in or reset your OS credentials.
+										Use {os} sign-in to unlock your session. FaceSentinel cannot
+										sign you in or reset your OS credentials.
 									</p>
 									<h3>If verification fails</h3>
 									<p>
-										Sign in to Windows, check your sign-in options and retry
+										Sign in to {os}, check your sign-in options and retry
 										verification in Setup. If the prompt is unavailable,
 										protected changes stay blocked.
 									</p>
 									<h3>Camera and enrollment</h3>
 									<p>
-										You can withdraw consent in Setup, and delete your enrollment
-										there after verification. Do not delete the app data folder
-										to recover access.
+										{mac &&
+											"Turn protection off before making changes. Reconnect a missing camera or select another in Settings. Replace an unreadable enrollment in Setup after verification. "}
+										You can withdraw consent in Setup, and delete your
+										enrollment there after verification. Do not delete the app
+										data folder to recover access.
 									</p>
 									<button type="button" onClick={() => navigate("Setup")}>
 										Review setup

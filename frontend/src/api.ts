@@ -5,6 +5,7 @@ export type ShieldPrefs = {
 	confirmMs: number;
 	restoreMs: number;
 };
+export const listCameras = () => invoke<[string, string][]>("list_cameras");
 export const listApps = () => invoke<string[]>("list_shield_apps");
 export const labels = {
 	shieldChanged: "Privacy shield settings changed",
@@ -73,6 +74,7 @@ export type Profile = "balanced" | "strict";
 export type Status = {
 	meetingSeconds: number;
 	local: {
+		cameraId?: string;
 		shield: ShieldPrefs;
 		consent: boolean;
 		profile: Profile;
@@ -110,6 +112,7 @@ export const read = (): Promise<Status> =>
 				},
 			});
 type Commands = {
+	select_camera: { id: string };
 	set_shield: { prefs: ShieldPrefs; consent: boolean };
 	set_meeting: { minutes: number };
 	simulate_shield: undefined;
