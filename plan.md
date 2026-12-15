@@ -157,10 +157,12 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (updated after the macOS shield adapter)
-Legend: [x] done · [ ] still open. Details in `PROGRESS.md`; decisions in `docs/adr/`.
+### Status — 2026-12-16 (desktop icons, macOS shield and Linux packaging)
+A checked item records the work described. Hardware acceptance is tracked separately. See [progress](PROGRESS.md) and [design decisions](docs/adr/).
 
 Only Phase 0 has passed its acceptance gate. Hosted CI remains pending. Phases 1–7 have implementations with outstanding Windows hardware, calibration and release checks. The owner completed one macOS enrollment. A full armed session on hardware remains unverified. The first Linux adapters passed cross-target Clippy and still need native testing.
+
+The latest recorded checks include 83 passing Rust tests, four ignored tests, frontend lint, typecheck and 21 passing dashboard tests. The read-only macOS app listing passed separately. Windows and Linux cross-target Clippy passed. Native runs on those platforms remain open.
 
 - **Cross-cutting**
   - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
@@ -193,14 +195,16 @@ Only Phase 0 has passed its acceptance gate. Hosted CI remains pending. Phases 1
   - [ ] Ship the liveness model with the app (blocked on checkpoint licensing and calibrated bands); run liveness during enrollment.
 - **6 — Privacy shield**
   - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
-  - [ ] Authentication and tray expiry of meeting mode on Windows.
+  - [ ] Verify Windows meeting authentication, cancellation, early end and tray expiry. Meeting simulation is currently Windows-only.
+  - [ ] Test macOS hiding with disposable apps across Spaces and full screen. Check already-hidden apps, manual reopening, quit and relaunch, restoration and screen-sharing exposure.
   - [x] macOS shield adapter: `MacShield` hides selected apps and restores only those it hid; a selected app visible during a cover is a failure, which locks ([ADR 0015](docs/adr/0015-macos-shield.md)). Settings lists and saves macOS apps. Hiding not yet exercised on hardware.
-  - [ ] Connect the shield to live protection (Windows and macOS); until then an additional face for 1 s locks.
+  - [ ] Connect both adapters to the live policy worker and use its meeting state for the tray and dashboard. Until then, an additional face for 1 second requests a lock.
+  - [ ] Verify that Strict still requests a lock, Balanced restores only after stable owner verification, and meetings never disable owner-absence checks.
 - **7 — Optimization/release**
   - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration. Now measurable on macOS to confirmed lock.
   - [ ] Real model timings, RSS, CPU, battery and false-locks/hour on reference hardware.
   - [ ] Signing certificate, signed NSIS installer, clean install/update/uninstall on a Windows VM.
-  - [ ] Clear the 9 release-preflight blockers; finalize app identifier (`dev.facesentinel.desktop` is provisional).
+  - [ ] Resolve the [release preflight findings](#release-preflight) and finalize the provisional identifier `dev.facesentinel.desktop`.
 - **8 — Cross-platform** (macOS brought forward)
   - [x] macOS verification (Touch ID/password), login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
   - [x] Armed monitoring with real lock or explicit dry run; authenticated turn-off and quit.
@@ -209,12 +213,14 @@ Only Phase 0 has passed its acceptance gate. Hosted CI remains pending. Phases 1
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
   - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item, pinned ONNX Runtime dylib.
-  - [x] Built the local Apple Silicon DMG (3.29 MiB) and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
-  - [ ] Replace the 64×64 placeholder icon with a 1024×1024 source before distribution.
-  - [ ] Agent-verified view of the enrollment preview/face box and live dashboard.
+  - [x] Rebuilt the local Apple Silicon DMG (21.70 MiB) with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
+  - [x] Replaced the placeholder with a 1024×1024 SVG, desktop icons and a monochrome macOS menu bar icon. Verified the packaged ICNS against the source asset.
+  - [x] Applied the new shield and visor design to the dashboard and browser favicon. The [editable SVG](frontend/public/facesentinel.svg) is the source for the desktop icon set.
+  - [ ] Review the installed Dock and menu bar icons in light and dark modes, the Windows taskbar and tray, and Linux launchers. Check the enrollment face box and live dashboard on hardware.
   - [x] Linux feasibility review: [docs/linux.md](docs/linux.md) (GNOME/Plasma under logind with Secret Service and polkit; no shield on Wayland). Not run on Linux.
   - [x] Linux adapters, first pass for GNOME and Plasma ([ADR 0014](docs/adr/0014-linux-adapters.md)): logind lock with `LockedHint`/`Active` confirmation and sleep/wake, polkit `auth_self` verification with its action file, Secret Service template vault. zbus 5.19.0 only (already locked through Tauri). Clippy-checked for Linux from macOS; not run on Linux.
-  - [x] deb/rpm bundles install the polkit action (`src-tauri/tauri.linux.conf.json`, checked against the Tauri config schema; not built).
+  - [x] Configured DEB and RPM packages to include the polkit action in `src-tauri/tauri.linux.conf.json`. The configuration passed schema checks.
+  - [ ] Build and install both packages on Linux. Verify polkit authentication, cancellation and removal of the policy file on uninstall.
   - [ ] Linux V4L2 capture (needs a Linux build for nokhwa's bindings), app wiring in `src-tauri`, autostart, and an owner run on GNOME and Plasma.
 
 ## 15. Test and benchmark matrix
@@ -226,6 +232,16 @@ Performance: measure capture-to-decision and decision-to-confirmed-lock separate
 
 ## 16. Packaging and release
 Bundle verified ONNX assets and required runtime, include third-party notices and SBOM. Use signed Windows installer and signed update artifacts; no unsigned automatic updates. Test model/runtime compatibility and rollback. Audit dependencies with cargo audit/deny and frontend equivalent. Provide privacy policy, consent, deletion, limitations and supported hardware. Uninstall removes startup registration and offers explicit template/event deletion. No production security claims before testing and review.
+
+### Release preflight
+
+On 2026-12-16, `python3 -I scripts/release.py preflight` reported nine blockers. Rerun it after addressing each group.
+
+- [ ] Choose a project license, resolve MiniFASNet checkpoint rights and supply missing license text for six shipped components.
+- [ ] Set `FS_MODEL_DIR` and verify the candidate model files against the manifest.
+- [ ] Configure `FS_SIGN_THUMBPRINT` and `FS_TIMESTAMP_URL` for Windows signing.
+- [ ] Update the preflight check that still reports missing desktop monitoring. The desktop pipeline exists. Keep release blocked until live shield integration and the relevant acceptance gates are verified.
+- [ ] Record Windows hardware results and calibrate recognition thresholds and liveness bands on consented data.
 
 ### macOS packaging
 
@@ -239,7 +255,14 @@ hdiutil verify target/release/bundle/dmg/FaceSentinel_0.1.0_aarch64.dmg
 
 The first command installs the CLI pinned in the frontend lockfile. Repeat it when dependencies change. The root script forwards the bundle selection to Tauri. The macOS configuration keeps DMG packaging separate from the Windows NSIS release.
 
+The latest build succeeded with `CI=true pnpm run tauri build -- --bundles dmg` after macOS reported the temporary packaging volume was busy and it was ejected. The mounted app referenced `icon.icns`, which matched the repository asset byte for byte and included a 1024×1024 image.
+
 For each release candidate, rebuild from the intended revision and use the generated version and architecture in the verification path. Check the mounted contents, Developer ID signature, notarization and installation on a clean Mac. Verify runtime and model loading before testing enrollment and protection. The local checksum confirms disk image integrity only.
 
-## 17. First task for coding agents
-Read this file, inspect repository, and implement Phase 0 only. Create the Cargo workspace and minimal Tauri 2 + React/TypeScript shell, typed domain interfaces, mock adapters, CI and PROGRESS.md. Do not download unverified weights, activate real camera monitoring, or invoke actual screen locking yet. Run available checks and report files changed, test results, blockers, assumptions and the next Phase 1 task. If the repository already contains a scaffold, adapt rather than overwrite it.
+## 17. Next implementation priorities
+
+1. Wire the Windows and macOS shield adapters into live protection. Start with mock tests for consent, restoration, meeting expiry and failure fallback.
+2. Reconcile the release checks with the current desktop implementation. Record native test evidence separately from build results.
+3. Complete Linux capture and desktop integration on a Linux host, then exercise the packages on GNOME and Plasma.
+
+Keep camera, real lock and app-hiding tests opt-in. Use synthetic fixtures in CI. Record commands, results and unresolved gates in `PROGRESS.md`.
