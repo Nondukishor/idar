@@ -5,9 +5,12 @@ import schema from "../../models/manifest.schema.json" with { type: "json" };
 import manifest from "../../models/manifest.json" with { type: "json" };
 
 const valid = new Ajv().compile(schema);
-test("checked-in manifest pins detector and recognizer metadata", () => {
+test("checked-in manifest pins detection, recognition and liveness metadata", () => {
 	assert.ok(valid(manifest));
-	assert.deepEqual(manifest.models.map((m) => m.id), ["yunet", "sface-int8"]);
+	assert.deepEqual(
+		manifest.models.map((m) => m.id),
+		["yunet", "sface-int8", "minifasnet-v2"],
+	);
 });
 test("require digest and tensor metadata", () => {
 	const tensor = { name: "test", shape: [1, 3], dtype: "float32" };
@@ -37,4 +40,17 @@ test("require digest and tensor metadata", () => {
 		{ license: "" },
 	])
 		assert.equal(check(change), false);
+});
+
+test("converted MiniFASNet distinguishes source and deployment artifacts", () => {
+	const model = manifest.models.find((item) => item.id === "minifasnet-v2");
+	assert.equal(model.conversion, "scripts/convert_minifas.py");
+	assert.match(model.sourceSha256, /^[a-f0-9]{64}$/);
+	assert.notEqual(model.sourceSha256, model.sha256);
+	assert.deepEqual(model.inputs, [
+		{ name: "bgr", shape: [1, 3, 80, 80], dtype: "float32" },
+	]);
+	assert.deepEqual(model.outputs, [
+		{ name: "logits", shape: [1, 3], dtype: "float32" },
+	]);
 });

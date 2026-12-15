@@ -54,6 +54,8 @@
 				"version": { "$ref": "#/definitions/text" },
 				"upstreamRevision": { "$ref": "#/definitions/text" },
 				"sourceUrl": { "type": "string", "pattern": "^https://[^\\s/]+" },
+				"sourceSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+				"conversion": { "$ref": "#/definitions/text" },
 				"sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
 				"bytes": { "type": "integer", "minimum": 1 },
 				"license": { "$ref": "#/definitions/text" },
