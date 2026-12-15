@@ -1,0 +1,761 @@
+import { useEffect, useState, useRef, useCallback } from "react";
+
+import {
+	Shield,
+	LayoutDashboard,
+	ScanFace,
+	Settings2,
+	History,
+	LifeBuoy,
+	Activity,
+	VideoOff,
+	Timer,
+	ArrowRight,
+	ChevronRight,
+	CloudOff,
+	LockKeyhole,
+	Play,
+	Check,
+	Download,
+	Trash2,
+	RefreshCw,
+	Monitor,
+	Fingerprint,
+	X,
+	CircleCheck,
+	Laptop,
+	ShieldOff,
+	CircleAlert,
+	Menu,
+} from "lucide-react";
+import {
+	desktop,
+	labels,
+	execute,
+	read,
+	type Entry,
+	type Profile,
+	type Status,
+} from "./api";
+import { Emblem } from "./Emblem";
+import "./style.css";
+
+const pages = {
+	Overview: LayoutDashboard,
+	Setup: ScanFace,
+	Settings: Settings2,
+	Activity: History,
+	Diagnostics: Activity,
+	Recovery: LifeBuoy,
+};
+type Page = keyof typeof pages;
+const links = Object.keys(pages) as Page[];
+const fmt = new Intl.DateTimeFormat(undefined, {
+	dateStyle: "medium",
+	timeStyle: "short",
+});
+
+function Events({ entries }: { entries: Entry[] }) {
+	if (!entries.length) return <p className="empty">No activity recorded.</p>;
+	const counts = new Map<string, number>();
+	const occurrence = (e: Entry) => {
+		const key = e.code + e.at;
+		const n = counts.get(key) ?? 0;
+		counts.set(key, n + 1);
+		return n;
+	};
+	return (
+		<ul className="events">
+			{entries.map((e) => (
+				<li key={`${e.at}-${e.code}-${occurrence(e)}`}>
+					<span className="glyph">
+						{e.code === "simulation" ? (
+							<Play />
+						) : e.code === "opened" ? (
+							<Monitor />
+						) : e.code === "lockFailed" ? (
+							<CircleAlert />
+						) : (
+							<Shield />
+						)}
+					</span>
+					<span>{labels[e.code]}</span>
+					<time dateTime={new Date(e.at * 1000).toISOString()}>
+						{fmt.format(e.at * 1000)}
+					</time>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+export function App() {
+	const [page, select] = useState<Page>("Overview");
+	const [status, set] = useState<Status>();
+	const [message, notice] = useState("");
+	const [error, fail] = useState("");
+	const [busy, working] = useState(false);
+	const [menu, expand] = useState(false);
+	const [step, go] = useState(0);
+	const [agreed, agree] = useState(false);
+	const [confirm, ask] = useState<"clear_activity" | "lock_now" | null>(null);
+	const dialog = useRef<HTMLDialogElement>(null);
+	const title = useRef<HTMLHeadingElement>(null);
+	const refresh = useCallback(async () => {
+		try {
+			set(await read());
+			fail("");
+		} catch (e) {
+			set(undefined);
+			fail(String(e));
+		}
+	}, []);
+	useEffect(() => {
+		refresh();
+		window.addEventListener("focus", refresh);
+		return () => window.removeEventListener("focus", refresh);
+	}, [refresh]);
+	useEffect(() => {
+		if (confirm) dialog.current?.showModal();
+		else dialog.current?.close();
+	}, [confirm]);
+	function navigate(next: Page) {
+		select(next);
+		expand(false);
+		notice("");
+		if (status) fail("");
+		go(status?.local.consent ? 1 : 0);
+		agree(false);
+		window.scrollTo(0, 0);
+		title.current?.focus();
+	}
+	async function run(action: () => Promise<string>) {
+		working(true);
+		notice("");
+		fail("");
+		try {
+			const text = await action();
+			await refresh();
+			notice(text);
+		} catch (e) {
+			fail(String(e));
+		} finally {
+			working(false);
+		}
+	}
+	const local = status?.local;
+	const windows = status?.windows === true;
+	const strict = local?.profile === "strict";
+	const unavailable = busy || !desktop;
+	const changeProfile = (profile: Profile) =>
+		run(async () => {
+			await execute("set_profile", { profile });
+			return "Absence profile saved.";
+		});
+	const simulate = () =>
+		run(async () => {
+			const delay = await execute("simulate", undefined);
+			return `Simulation passed. After ${delay} ms of simulated absence, the test locker received one request and confirmed it. No system lock was requested.`;
+		});
+	const activity = local && (
+		<section className="card">
+			<div className="row">
+				<h2>{page === "Overview" ? "Recent activity" : "Local events"}</h2>
+				{page === "Overview" ? (
+					<button
+						type="button"
+						className="link"
+						onClick={() => navigate("Activity")}
+					>
+						View all <ArrowRight />
+					</button>
+				) : (
+					<small>{local.retentionDays} days · 256 max</small>
+				)}
+			</div>
+			<Events
+				entries={page === "Overview" ? local.events.slice(0, 3) : local.events}
+			/>
+		</section>
+	);
+	return (
+		<div className="shell">
+			<aside className={menu ? "open" : ""}>
+				<div className="brand">
+					<span>
+						<Shield />
+					</span>
+					FaceSentinel
+				</div>
+				<nav aria-label="Main">
+					{links.map((name, i) => {
+						const Icon = pages[name];
+						return (
+							<button
+								type="button"
+								key={name}
+								className={i === 4 ? "divider" : ""}
+								aria-current={name === page ? "page" : undefined}
+								onClick={() => navigate(name)}
+							>
+								<Icon />
+								{name}
+							</button>
+						);
+					})}
+				</nav>
+				<div className="build">
+					<Laptop />{" "}
+					<div>
+						Development build
+						<small>
+							{desktop
+								? `Version ${status?.version ?? "—"}`
+								: "Browser preview"}
+						</small>
+					</div>
+				</div>
+			</aside>
+			<main>
+				<header>
+					<button
+						type="button"
+						className="mobile"
+						aria-label="Navigation"
+						aria-expanded={menu}
+						onClick={() => expand(!menu)}
+					>
+						<Menu />
+					</button>
+					<h1 ref={title} tabIndex={-1}>
+						{page}
+					</h1>
+					<span className="local">
+						<CloudOff />
+						Offline only
+					</span>
+					{windows && (
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() => ask("lock_now")}
+						>
+							<LockKeyhole />
+							Lock now
+						</button>
+					)}
+				</header>
+				<div className="content">
+					{!desktop && (
+						<p className="banner">
+							Browser preview · Open the desktop app to save changes and run
+							diagnostics.
+						</p>
+					)}
+					{error && (
+						<div className="banner error" role="alert">
+							{error}
+							<button type="button" onClick={refresh}>
+								Refresh
+							</button>
+						</div>
+					)}
+					{message && (
+						<div className="banner" role="status">
+							<CircleCheck />
+							{message}
+							<button
+								type="button"
+								aria-label="Dismiss"
+								className="link"
+								onClick={() => notice("")}
+							>
+								<X />
+							</button>
+						</div>
+					)}
+					{!status && !error && <p>Reading local settings…</p>}
+					{status && local && (
+						<>
+							{page === "Overview" && (
+								<>
+									<section className="hero">
+										<Emblem />
+										<div className="heroText">
+											<div className="eyebrow">
+												<i />
+												Protection status
+											</div>
+											<h2>Protection is off</h2>
+											<p>
+												Automatic locking is unavailable in this build. Use your
+												system shortcut when you step away.
+											</p>
+											<div className="actions">
+												<button
+													type="button"
+													className="mint"
+													onClick={() => navigate("Setup")}
+												>
+													{local.consent ? "Continue setup" : "Start setup"}
+													<ArrowRight />
+												</button>
+												<button
+													type="button"
+													className="ghost"
+													disabled={unavailable}
+													onClick={simulate}
+												>
+													<Play />
+													Run simulation
+												</button>
+											</div>
+										</div>
+									</section>
+									<div className="metrics">
+										<button type="button" onClick={() => navigate("Setup")}>
+											<span className="glyph">
+												<VideoOff />
+											</span>
+											<span>
+												Camera
+												<strong>
+													{status.cameraActive ? "Active" : "Off"}
+												</strong>
+											</span>
+											<ChevronRight />
+										</button>
+										<button type="button" onClick={() => navigate("Settings")}>
+											<span className="glyph">
+												<Timer />
+											</span>
+											<span>
+												Absence profile
+												<strong>
+													{strict ? "Strict · 0.5 s" : "Balanced · 1.5 s"}
+												</strong>
+											</span>
+											<ChevronRight />
+										</button>
+										<button
+											type="button"
+											onClick={() => navigate("Diagnostics")}
+										>
+											<span className="glyph">
+												<ScanFace />
+											</span>
+											<span>
+												Last verification<strong>Never</strong>
+											</span>
+											<ChevronRight />
+										</button>
+									</div>
+									{activity}
+								</>
+							)}
+							{page === "Setup" && (
+								<>
+									<div className="steps">
+										{["Consent", "Verification", "Enrollment"].map((s, i) => (
+											<span
+												key={s}
+												aria-current={step === i ? "step" : undefined}
+											>
+												<b>{step > i ? <Check /> : i + 1}</b>
+												{s}
+											</span>
+										))}
+									</div>
+									<section className="card prose">
+										{step === 0 && (
+											<>
+												<VideoOff />
+												<h2>Camera and privacy</h2>
+												<p>
+													FaceSentinel will need your camera to check your
+													presence. Frames stay in memory. Enrollment would save
+													an encrypted face template on this computer.
+												</p>
+												<p>
+													This build only records your choice. It cannot open
+													the camera for enrollment or turn on monitoring.
+												</p>
+												{local.consent ? (
+													<button
+														type="button"
+														disabled={unavailable}
+														onClick={() =>
+															run(async () => {
+																await execute("set_consent", {
+																	enabled: false,
+																});
+																agree(false);
+																return "Consent withdrawn.";
+															})
+														}
+													>
+														Withdraw consent
+													</button>
+												) : (
+													<label>
+														<input
+															type="checkbox"
+															disabled={unavailable}
+															checked={agreed}
+															onChange={(e) => agree(e.target.checked)}
+														/>
+														I consent to local camera processing for enrollment
+														and presence checks.
+													</label>
+												)}
+												<div className="actions">
+													<button
+														type="button"
+														className="primary"
+														disabled={
+															unavailable || (!agreed && !local.consent)
+														}
+														onClick={() =>
+															run(async () => {
+																if (!local.consent)
+																	await execute("set_consent", {
+																		enabled: true,
+																	});
+																go(1);
+																return "Consent recorded. Your camera is still off.";
+															})
+														}
+													>
+														Continue
+														<ArrowRight />
+													</button>
+													<button
+														type="button"
+														onClick={() => navigate("Overview")}
+													>
+														Cancel
+													</button>
+												</div>
+											</>
+										)}
+										{step === 1 && (
+											<>
+												<Fingerprint />
+												<h2>Verify with Windows</h2>
+												<p>
+													Test the Windows verification prompt before
+													enrollment. A successful test cannot authorize a
+													future change.
+												</p>
+												{!windows && (
+													<p className="banner">
+														Windows verification is unavailable on this device.
+														Enrollment remains blocked.
+													</p>
+												)}
+												<div className="actions">
+													<button
+														type="button"
+														disabled={!windows || busy}
+														className="primary"
+														onClick={() =>
+															run(async () => {
+																await execute("test_verification", undefined);
+																go(2);
+																return "Windows verification test passed.";
+															})
+														}
+													>
+														Verify with Windows
+													</button>
+													<button
+														type="button"
+														onClick={() => {
+															notice("");
+															go(0);
+														}}
+													>
+														Review consent
+													</button>
+												</div>
+											</>
+										)}
+										{step === 2 && (
+											<>
+												<ScanFace />
+												<h2>Enrollment is unavailable</h2>
+												<p>
+													Live capture and account recovery still need
+													validation. No template has been created. Enrollment
+													will require a new Windows prompt.
+												</p>
+												<button
+													type="button"
+													onClick={() => navigate("Overview")}
+												>
+													Return to overview
+												</button>
+											</>
+										)}
+									</section>
+								</>
+							)}
+							{page === "Settings" && (
+								<>
+									<section className="card">
+										<h2>Absence profile</h2>
+										<p>
+											Choose how long the policy waits after losing sight of
+											you. Only the simulation uses this setting today.
+										</p>
+										<div className="choices">
+											{(["strict", "balanced"] as const).map((profile) => (
+												<button
+													type="button"
+													key={profile}
+													aria-pressed={local.profile === profile}
+													disabled={
+														!windows || busy || local.profile === profile
+													}
+													onClick={() => changeProfile(profile)}
+												>
+													<strong>
+														{profile === "strict"
+															? "Strict · 0.5 seconds"
+															: "Balanced · 1.5 seconds"}
+													</strong>
+													{profile === "strict"
+														? "Faster response to absence."
+														: "More time for brief movements."}
+												</button>
+											))}
+										</div>
+										<small>
+											Changing the profile or startup setting requires Windows
+											verification.
+										</small>
+									</section>
+									<section className="card">
+										<div className="row">
+											<div>
+												<h2>Launch at sign-in</h2>
+												<p>
+													Open the dashboard after signing in to Windows.
+													Monitoring stays off.
+												</p>
+											</div>
+											<button
+												type="button"
+												role="switch"
+												aria-label="Launch at sign-in"
+												aria-checked={status.startup === true}
+												disabled={busy || status.startup === null}
+												onClick={() =>
+													run(async () => {
+														await execute("set_startup", {
+															enabled: !status.startup,
+														});
+														return "Startup setting saved.";
+													})
+												}
+											>
+												{status.startup === null
+													? "Unavailable"
+													: status.startup
+														? "On"
+														: "Off"}
+											</button>
+										</div>
+									</section>
+									<section className="card">
+										<h2>Privacy shield</h2>
+										<p>
+											App selection will be available when bystander detection
+											and window protection are supported.
+										</p>
+									</section>
+								</>
+							)}
+							{page === "Activity" && (
+								<>
+									<section className="card">
+										<div className="row">
+											<label>
+												Keep activity for{" "}
+												<select
+													disabled={!windows || busy}
+													value={local.retentionDays}
+													onChange={(e) => {
+														const days = Number(e.target.value);
+														run(async () => {
+															await execute("set_retention", { days });
+															return "Retention updated.";
+														});
+													}}
+												>
+													{[1, 7, 30, 90, 365].map((d) => (
+														<option key={d} value={d}>
+															{d} {d === 1 ? "day" : "days"}
+														</option>
+													))}
+												</select>
+											</label>
+											<div className="actions">
+												<button
+													type="button"
+													disabled={unavailable || !local.events.length}
+													onClick={() =>
+														run(
+															async () =>
+																`Saved activity to ${await execute("export_activity", undefined)}`,
+														)
+													}
+												>
+													<Download />
+													Export
+												</button>
+												<button
+													type="button"
+													disabled={!windows || busy || !local.events.length}
+													onClick={() => ask("clear_activity")}
+												>
+													<Trash2 />
+													Clear
+												</button>
+											</div>
+										</div>
+										<p>
+											Only timestamps and event codes are stored. Export
+											replaces the previous local JSON export. Changing
+											retention or clearing history requires Windows
+											verification.
+										</p>
+									</section>
+									{activity}
+								</>
+							)}
+							{page === "Diagnostics" && (
+								<>
+									<section className="card">
+										<div className="row">
+											<h2>System checks</h2>
+											<button type="button" onClick={refresh}>
+												<RefreshCw />
+												Refresh
+											</button>
+										</div>
+										<dl>
+											{Object.entries({
+												"Desktop runtime": desktop
+													? `FaceSentinel ${status.version}`
+													: "Browser preview",
+												"Windows integration": windows
+													? "Windows detected"
+													: "Unsupported platform",
+												"Camera consent": local.consent
+													? "Recorded"
+													: "Not granted",
+												"Camera stream": "Off",
+												"Recognition models": "Not loaded",
+												"Automatic locking": "Disabled",
+												"Last owner verification": "Never",
+											}).map(([term, value]) => (
+												<div key={term}>
+													<dt>{term}</dt>
+													<dd>{value}</dd>
+												</div>
+											))}
+										</dl>
+									</section>
+									<section className="card">
+										<h2>Test the lock policy</h2>
+										<p>
+											Simulate an owner leaving with the {local.profile}{" "}
+											profile. The test uses synthetic observations, a virtual
+											clock and a mock lock. It never starts the camera or locks
+											this computer.
+										</p>
+										<button
+											type="button"
+											className="primary"
+											disabled={unavailable}
+											onClick={simulate}
+										>
+											<Play />
+											Run simulation
+										</button>
+									</section>
+								</>
+							)}
+							{page === "Recovery" && (
+								<section className="card prose">
+									<ShieldOff />
+									<h2>Keep access to your computer</h2>
+									<p>
+										Use Windows sign-in to unlock your session. FaceSentinel
+										cannot sign you in or reset your OS credentials.
+									</p>
+									<h3>If verification fails</h3>
+									<p>
+										Sign in to Windows, check your sign-in options and retry
+										verification in Setup. If the prompt is unavailable,
+										protected changes stay blocked.
+									</p>
+									<h3>Camera and enrollment</h3>
+									<p>
+										You can withdraw consent in Setup. No face templates can be
+										created or removed through this build. Do not delete the app
+										data folder to recover access.
+									</p>
+									<button type="button" onClick={() => navigate("Setup")}>
+										Review setup
+										<ChevronRight />
+									</button>
+								</section>
+							)}
+						</>
+					)}
+				</div>
+			</main>
+			<dialog
+				ref={dialog}
+				aria-labelledby="question"
+				onCancel={() => ask(null)}
+			>
+				<h2 id="question">
+					{confirm === "lock_now"
+						? "Lock this computer now?"
+						: "Clear local activity?"}
+				</h2>
+				<p>
+					{confirm === "lock_now"
+						? "Windows will lock your current session. Sign in through Windows to return."
+						: "This removes all activity entries from the app. Existing exports stay on disk."}
+				</p>
+				<div className="actions">
+					<button type="button" onClick={() => ask(null)}>
+						Cancel
+					</button>
+					<button
+						type="button"
+						className="primary"
+						onClick={() => {
+							const cmd = confirm;
+							ask(null);
+							if (cmd)
+								run(async () => {
+									await execute(cmd, undefined);
+									return cmd === "lock_now"
+										? "Request sent to Windows. Lock confirmation is unavailable here."
+										: "Activity cleared.";
+								});
+						}}
+					>
+						{" "}
+						{confirm === "lock_now" ? "Lock now" : "Clear activity"}
+					</button>
+				</div>
+			</dialog>
+		</div>
+	);
+}
