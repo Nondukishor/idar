@@ -11,17 +11,43 @@ use tauri::{
 /// go to the window's memory and are never written anywhere.
 pub type Preview = Channel<InvokeResponseBody>;
 
-/// Downscale RGB to at most 320 px wide RGBA with a 4-byte header
-/// (width, height as little-endian u16).
+/// At most this many face boxes are sent with a preview frame.
 #[cfg(target_os = "macos")]
-fn preview_bytes(frame: &fs_camera::Frame) -> Option<Vec<u8>> {
+const MAX_BOXES: usize = 8;
+
+/// Downscale RGB to at most 320 px wide RGBA. Layout, little-endian:
+/// width u16, height u16, box count u8, then per box x, y, w, h as u16 in
+/// preview pixels, then the RGBA pixels.
+#[cfg(target_os = "macos")]
+fn preview_bytes(frame: &fs_camera::Frame, faces: &[fs_face_engine::Face]) -> Option<Vec<u8>> {
     frame.validate().ok()?;
     let step = (frame.width / 320).max(1) as usize;
     let (w, h) = (frame.width as usize / step, frame.height as usize / step);
     let (bw, bh) = (u16::try_from(w).ok()?, u16::try_from(h).ok()?);
-    let mut out = Vec::with_capacity(4 + w * h * 4);
+    let boxes: Vec<[u16; 4]> = faces
+        .iter()
+        .take(MAX_BOXES)
+        .filter_map(|f| {
+            let [x, y, fw, fh] = f.bounds_xywh.map(|v| v / step as f32);
+            if ![x, y, fw, fh].iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let x0 = x.clamp(0., w as f32);
+            let y0 = y.clamp(0., h as f32);
+            let x1 = (x + fw).clamp(0., w as f32);
+            let y1 = (y + fh).clamp(0., h as f32);
+            (x1 > x0 && y1 > y0).then(|| [x0, y0, x1 - x0, y1 - y0].map(|v| v.round() as u16))
+        })
+        .collect();
+    let mut out = Vec::with_capacity(5 + boxes.len() * 8 + w * h * 4);
     out.extend_from_slice(&bw.to_le_bytes());
     out.extend_from_slice(&bh.to_le_bytes());
+    out.push(boxes.len() as u8);
+    for b in &boxes {
+        for v in b {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
     let bgr = matches!(frame.format, fs_camera::PixelFormat::Bgr8);
     for y in 0..h {
         for x in 0..w {
@@ -50,13 +76,36 @@ mod tests {
             format: fs_camera::PixelFormat::Bgr8,
             pixels: [10u8, 20, 30].repeat(640 * 480),
         };
-        let out = super::preview_bytes(&frame).unwrap();
-        assert_eq!(&out[..4], &[64, 1, 240, 0]);
-        assert_eq!(out.len(), 4 + 320 * 240 * 4);
-        assert_eq!(&out[4..8], &[30, 20, 10, 255]);
+        let out = super::preview_bytes(&frame, &[]).unwrap();
+        assert_eq!(&out[..5], &[64, 1, 240, 0, 0]);
+        assert_eq!(out.len(), 5 + 320 * 240 * 4);
+        assert_eq!(&out[5..9], &[30, 20, 10, 255]);
+
+        let face = |bounds_xywh| fs_face_engine::Face {
+            bounds_xywh,
+            confidence: 0.95,
+            landmarks: [[0.; 2]; 5],
+        };
+        // Halved to preview pixels; the second box is clipped at the right edge;
+        // the third lies outside and is dropped.
+        let out = super::preview_bytes(
+            &frame,
+            &[
+                face([100., 60., 200., 240.]),
+                face([600., 0., 100., 100.]),
+                face([700., 0., 10., 10.]),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out[4], 2);
+        let u = |i: usize| u16::from_le_bytes([out[i], out[i + 1]]);
+        assert_eq!([u(5), u(7), u(9), u(11)], [50, 30, 100, 120]);
+        assert_eq!([u(13), u(15), u(17), u(19)], [300, 0, 20, 50]);
+        assert_eq!(out.len(), 5 + 16 + 320 * 240 * 4);
+
         let mut bad = frame;
         bad.pixels.pop();
-        assert!(super::preview_bytes(&bad).is_none());
+        assert!(super::preview_bytes(&bad, &[]).is_none());
     }
 }
 
@@ -114,7 +163,7 @@ pub use mac::*;
 mod mac {
     use super::*;
     use fs_camera::{CameraError, native};
-    use fs_face_engine::{sface::SFace, yunet::YuNet};
+    use fs_face_engine::{FaceDetector, sface::SFace, yunet::YuNet};
     use fs_security::{EnrollmentError, Quality};
     use fs_storage::{MacEnrollment, MacVault, StoreError};
     use std::{
@@ -293,8 +342,10 @@ mod mac {
                 Err(_) => return fail("The camera disconnected or is in use by another app."),
             };
             // About 15 previews per second. A closed window just drops them.
+            // Detection for the boxes is display-only; enrollment detects again.
             if last_preview.is_none_or(|t| t.elapsed() >= Duration::from_millis(66))
-                && let Some(bytes) = preview_bytes(&frame)
+                && let Some(bytes) =
+                    preview_bytes(&frame, &detector.detect(&frame).unwrap_or_default())
             {
                 last_preview = Some(Instant::now());
                 let _ = preview.send(InvokeResponseBody::Raw(bytes));

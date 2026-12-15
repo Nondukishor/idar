@@ -25,6 +25,9 @@ not implemented there. This build adds:
   live preview with a face guide. Frames are downscaled to 320×240 and
   sent to the window through a Tauri channel at about 15 per second. They
   are drawn on a canvas and never stored. Nothing is shown outside capture.
+  Each preview frame carries the detector's face boxes, drawn green for
+  exactly one face and amber when more than one is in view. That detection
+  is for display only. Enrollment runs its own checks on the frame.
 
 ## Set up the models
 

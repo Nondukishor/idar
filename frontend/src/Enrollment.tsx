@@ -21,9 +21,11 @@ type Report = {
 };
 type Run = (action: () => Promise<string>) => Promise<void>;
 
-/** Frames arrive as a 4-byte header (width, height as LE u16) then RGBA. */
-function draw(canvas: HTMLCanvasElement | null, data: unknown) {
-	if (!canvas) return;
+/**
+ * Frame layout (little-endian): width u16, height u16, box count u8, then
+ * x, y, w, h as u16 per detected face, then RGBA pixels.
+ */
+export function parseFrame(data: unknown) {
 	const buffer =
 		data instanceof ArrayBuffer
 			? data
@@ -32,16 +34,30 @@ function draw(canvas: HTMLCanvasElement | null, data: unknown) {
 				: Array.isArray(data)
 					? new Uint8Array(data).buffer
 					: null;
-	if (!buffer || buffer.byteLength < 4) return;
+	if (!buffer || buffer.byteLength < 5) return null;
 	const view = new DataView(buffer);
 	const w = view.getUint16(0, true);
 	const h = view.getUint16(2, true);
-	if (!w || !h || buffer.byteLength !== 4 + w * h * 4) return;
-	if (canvas.width !== w) canvas.width = w;
-	if (canvas.height !== h) canvas.height = h;
-	canvas
-		.getContext("2d")
-		?.putImageData(new ImageData(new Uint8ClampedArray(buffer, 4), w, h), 0, 0);
+	const count = view.getUint8(4);
+	const offset = 5 + count * 8;
+	if (!w || !h || buffer.byteLength !== offset + w * h * 4) return null;
+	const boxes = Array.from({ length: count }, (_, i) =>
+		[0, 2, 4, 6].map((k) => view.getUint16(5 + i * 8 + k, true)),
+	);
+	return { w, h, boxes, pixels: new Uint8ClampedArray(buffer, offset) };
+}
+
+function draw(canvas: HTMLCanvasElement | null, data: unknown) {
+	const frame = parseFrame(data);
+	const ctx = canvas?.getContext("2d");
+	if (!canvas || !frame || !ctx) return;
+	if (canvas.width !== frame.w) canvas.width = frame.w;
+	if (canvas.height !== frame.h) canvas.height = frame.h;
+	ctx.putImageData(new ImageData(frame.pixels, frame.w, frame.h), 0, 0);
+	// Green for exactly one face, amber when more than one is in view.
+	ctx.lineWidth = 3;
+	ctx.strokeStyle = frame.boxes.length === 1 ? "#2ee6a6" : "#ffb020";
+	for (const [x, y, bw, bh] of frame.boxes) ctx.strokeRect(x, y, bw, bh);
 }
 
 /** macOS enrollment. Every protected step asks for Touch ID or the password. */

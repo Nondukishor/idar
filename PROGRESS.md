@@ -302,3 +302,9 @@ while scanning. Capture now streams a downscaled, mirrored preview with a
 face guide to the enrollment screen only. 61 Rust tests (3 ignored),
 both Clippy targets and 11 UI tests passed. The debug app was rebuilt.
 The preview was not viewed by the agent.
+
+## Face box — 2026-12-16
+
+Preview frames now include YuNet face boxes, drawn green for one face and
+amber for several. 61 Rust tests (3 ignored), both Clippy targets and
+12 UI tests passed. The debug app was rebuilt. Not viewed by the agent.

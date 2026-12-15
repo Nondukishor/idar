@@ -279,3 +279,21 @@ it("shows the live preview only while capturing", async () => {
 	).toBeTruthy();
 	expect(screen.getByText(/3 of 7 samples/)).toBeTruthy();
 });
+
+it("parses preview frames with face boxes", async () => {
+	const { parseFrame } = await import("../src/Enrollment");
+	const w = 2;
+	const h = 1;
+	const bytes = new Uint8Array(5 + 8 + w * h * 4);
+	const view = new DataView(bytes.buffer);
+	view.setUint16(0, w, true);
+	view.setUint16(2, h, true);
+	view.setUint8(4, 1);
+	[1, 0, 1, 1].forEach((v, i) => view.setUint16(5 + i * 2, v, true));
+	bytes.set([9, 8, 7, 255], 13);
+	const frame = parseFrame(bytes.buffer);
+	expect(frame?.boxes).toEqual([[1, 0, 1, 1]]);
+	expect(Array.from(frame?.pixels.slice(0, 4) ?? [])).toEqual([9, 8, 7, 255]);
+	expect(parseFrame(bytes.slice(0, 12).buffer)).toBeNull();
+	expect(parseFrame("nope")).toBeNull();
+});
