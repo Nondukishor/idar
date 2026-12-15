@@ -17,6 +17,7 @@ pub trait Monitor {
 mod worker;
 pub use worker::*;
 pub mod cadence;
+pub mod pipeline;
 pub mod watchdog;
 impl Clock for std::time::Instant {
     fn now(&self) -> Duration {

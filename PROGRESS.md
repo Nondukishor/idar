@@ -308,3 +308,29 @@ The preview was not viewed by the agent.
 Preview frames now include YuNet face boxes, drawn green for one face and
 amber for several. 61 Rust tests (3 ignored), both Clippy targets and
 12 UI tests passed. The debug app was rebuilt. Not viewed by the agent.
+
+# Live pipeline — 2026-12-16 — in progress
+
+Wired camera, YuNet, SFace, owner matching, the policy worker, adaptive
+cadence and the watchdog into the app on macOS. The owner chose a dry-run
+lock, development-mode liveness and a 0.363 development threshold. See
+[ADR 0010](docs/adr/0010-live-pipeline.md) and [macOS guide](docs/macos.md).
+
+## Checks on Apple Silicon macOS
+
+- `cargo fmt --all -- --check`, workspace Clippy (default and locked
+  all-features) and `cargo test --workspace --all-features --locked`
+  (70 passed, 3 ignored). New tests cover the liveness development flag,
+  the matcher, engine observations and track changes, and two timed runs
+  of the live loop against a real worker: owner verified then absence
+  gives one lock request within 1.5 s, and a camera loss is reported.
+- Windows MSVC cross-target all-feature Clippy passed with Homebrew LLVM.
+- Frontend lint, typecheck, 3 manifest and 15 UI tests and the build passed.
+  The debug `FaceSentinel.app` was rebuilt.
+
+## Not run
+
+The agent did not turn on protection, open the camera or read the
+keychain. The owner needs to run the dry-run steps in docs/macos.md.
+No real lock is requested anywhere in the pipeline. Session and sleep
+notifications, persisted arming and Windows arming remain open.

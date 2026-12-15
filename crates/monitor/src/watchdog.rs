@@ -20,7 +20,7 @@ impl Heartbeat {
         let nanos = u64::try_from(at.as_nanos()).unwrap_or(u64::MAX).max(1);
         self.0.fetch_max(nanos, Ordering::Release);
     }
-    fn last(&self) -> Option<Duration> {
+    pub fn last(&self) -> Option<Duration> {
         match self.0.load(Ordering::Acquire) {
             0 => None,
             n => Some(Duration::from_nanos(n)),

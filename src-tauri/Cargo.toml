@@ -25,3 +25,4 @@ custom-protocol= ["tauri/custom-protocol"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 fs-camera = { path = "../crates/camera", features = ["native"] }
+fs-monitor = { path = "../crates/monitor" }

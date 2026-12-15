@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
 mod enroll;
+mod monitor;
 mod shield;
 
 use fs_platform::Operation;
@@ -46,6 +47,8 @@ struct Status {
     startup: Option<bool>,
     camera_active: bool,
     armed: bool,
+    /// Live policy view while protection is on.
+    monitor: Option<monitor::View>,
     meeting_seconds: u64,
     version: String,
 }
@@ -56,6 +59,7 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
     let startup = app.autolaunch().is_enabled().ok();
     #[cfg(not(windows))]
     let startup = None;
+    let live = monitor::view(&app);
     Ok(Status {
         local: access(&app, DesktopStore::snapshot)?,
         windows: cfg!(windows),
@@ -68,8 +72,9 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         },
         verification: cfg!(any(windows, target_os = "macos")),
         startup,
-        camera_active: false,
-        armed: false,
+        camera_active: live.as_ref().is_some_and(monitor::View::camera),
+        armed: monitor::armed(&app),
+        monitor: live,
         meeting_seconds: app
             .state::<shield::Meeting>()
             .remaining()?
@@ -125,6 +130,9 @@ fn enrollment_status(app: AppHandle) -> Reply<enroll::Report> {
 }
 #[tauri::command]
 async fn begin_enrollment(app: AppHandle, preview: enroll::Preview) -> Reply<()> {
+    if monitor::armed(&app) {
+        return Err("Turn off protection before enrolling. Both need the camera.");
+    }
     let consent = access(&app, DesktopStore::snapshot)?.consent;
     enroll::begin(app, consent, preview).await
 }
@@ -139,6 +147,9 @@ fn cancel_enrollment(app: AppHandle) -> Reply<()> {
 }
 #[tauri::command]
 async fn delete_enrollment(app: AppHandle) -> Reply<()> {
+    if monitor::armed(&app) {
+        return Err("Turn off protection before deleting your enrollment.");
+    }
     enroll::delete().await?;
     save(&app, Change::Record(Code::EnrollmentDeleted))
 }
@@ -148,6 +159,11 @@ fn set_consent(app: AppHandle, enabled: bool) -> Reply<()> {
 }
 #[tauri::command]
 async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
+    if monitor::armed(window.app_handle()) {
+        return Err(
+            "Turn off protection before changing the profile. It applies when protection starts.",
+        );
+    }
     authorize(window.clone(), Operation::UpdateProfile).await?;
     save(window.app_handle(), Change::Profile(profile))
 }
@@ -223,6 +239,47 @@ fn lock_now(app: AppHandle) -> Reply<()> {
     request_lock(&app)
 }
 
+#[tauri::command]
+async fn arm(app: AppHandle) -> Reply<()> {
+    let local = access(&app, DesktopStore::snapshot)?;
+    monitor::arm(app, local.consent, local.profile).await
+}
+/// Turning protection off always needs fresh OS verification.
+#[tauri::command]
+async fn disarm(window: WebviewWindow) -> Reply<()> {
+    if !monitor::armed(window.app_handle()) {
+        return Ok(());
+    }
+    authorize(window.clone(), Operation::DisableProtection).await?;
+    monitor::disarm(window.app_handle())
+}
+#[tauri::command]
+fn resume_monitoring(app: AppHandle) -> Reply<()> {
+    monitor::resume(&app)
+}
+
+/// Quitting while protection is on needs the same verification as turning it off.
+fn quit(app: &AppHandle) {
+    if !monitor::armed(app) {
+        return app.exit(0);
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if authorize(window, Operation::DisableProtection)
+            .await
+            .is_ok()
+            && monitor::disarm(&app).is_ok()
+        {
+            app.exit(0);
+        } else {
+            show(&app);
+        }
+    });
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -252,6 +309,9 @@ fn main() {
             simulate,
             test_verification,
             lock_now,
+            arm,
+            disarm,
+            resume_monitoring,
             enrollment_status,
             begin_enrollment,
             commit_enrollment,
@@ -267,6 +327,7 @@ fn main() {
             app.manage(status.clone());
             app.manage(shield::Meeting::default());
             app.manage(enroll::Enroller::default());
+            app.manage(monitor::Monitor::default());
             let open = item("open", "Open FaceSentinel", true)?;
             let lock = item("lock", "Lock now", cfg!(windows))?;
             let pause = item("pause", "Pause protection", false)?;
@@ -277,7 +338,7 @@ fn main() {
                 .default_window_icon()
                 .ok_or("Missing tray icon")?
                 .clone();
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(icon)
                 .tooltip("FaceSentinel · Protection off")
                 .menu(&menu)
@@ -288,7 +349,7 @@ fn main() {
                             show(app)
                         }
                     }
-                    "quit" => app.exit(0),
+                    "quit" => crate::quit(app),
                     _ => {}
                 })
                 .build(app)?;
@@ -301,6 +362,19 @@ fn main() {
                 api.prevent_close();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("failed to run FaceSentinel");
+        .build(tauri::generate_context!())
+        .expect("failed to build FaceSentinel")
+        .run(|app, event| {
+            // The app menu's Quit (Cmd+Q) arrives without a code. While
+            // protection is on it needs the same verification as the tray.
+            // `quit` exits with an explicit code once verified.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+                && monitor::armed(app)
+            {
+                api.prevent_exit();
+                quit(app);
+            }
+        });
 }

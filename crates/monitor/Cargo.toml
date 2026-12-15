@@ -8,6 +8,6 @@ publish.workspace=true
 fs-platform = { path = "../platform" }
 fs-camera = { path = "../camera" }
 fs-security = { path = "../security" }
+fs-face-engine = { path = "../face-engine" }
 [dev-dependencies]
 fs-storage = { path = "../storage" }
-fs-face-engine = { path = "../face-engine" }

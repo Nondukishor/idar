@@ -43,6 +43,7 @@ fn settings(profile: Profile) -> Settings {
         retry_delay: ms(100),
         attempts: 2,
         max_pause: ms(60_000),
+        allow_unavailable_liveness: false,
     }
 }
 fn observation(captured: Duration, seq: u64, identity: Identity) -> Event {

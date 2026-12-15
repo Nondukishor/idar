@@ -49,6 +49,7 @@ pub enum State {
 mod enrollment;
 pub use enrollment::*;
 pub mod evaluation;
+pub mod matching;
 pub mod policy;
 
 impl Observation {

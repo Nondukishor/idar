@@ -32,6 +32,11 @@ pub enum Code {
     ShieldChanged,
     EnrollmentSaved,
     EnrollmentDeleted,
+    ProtectionOn,
+    ProtectionOff,
+    /// A lock was requested while lock requests are a dry run.
+    DryRunLock,
+    ProtectionFault,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

@@ -33,9 +33,11 @@ import {
 import {
 	desktop,
 	labels,
+	reasons,
 	execute,
 	read,
 	type Entry,
+	type Monitor as LiveMonitor,
 	type Profile,
 	type Status,
 } from "./api";
@@ -75,7 +77,9 @@ function Events({ entries }: { entries: Entry[] }) {
 							<Play />
 						) : e.code === "opened" ? (
 							<Monitor />
-						) : e.code === "lockFailed" ? (
+						) : e.code === "dryRunLock" ? (
+							<LockKeyhole />
+						) : e.code === "lockFailed" || e.code === "protectionFault" ? (
 							<CircleAlert />
 						) : (
 							<Shield />
@@ -89,6 +93,50 @@ function Events({ entries }: { entries: Entry[] }) {
 			))}
 		</ul>
 	);
+}
+
+const ago = (ms: number | null | undefined) =>
+	ms == null
+		? "Never"
+		: ms < 1500
+			? "Just now"
+			: ms < 120_000
+				? `${Math.round(ms / 1000)} s ago`
+				: `${Math.round(ms / 60_000)} min ago`;
+
+/** Headline and explanation for the live protection state. */
+function describe(m: LiveMonitor): { title: string; text: string } {
+	const why = m.reason ? reasons[m.reason] ?? m.reason : "";
+	switch (m.state) {
+		case "starting":
+			return {
+				title: "Looking for you",
+				text: "The camera is starting. Face the screen so FaceSentinel can verify you.",
+			};
+		case "verified":
+			return {
+				title: "Protection is on",
+				text: "You are verified. Stepping away starts the absence timer.",
+			};
+		case "uncertain":
+			return {
+				title: "Not sure it's you",
+				text: "No confident match on recent frames. The absence timer is running.",
+			};
+		case "lockRequested":
+		case "locked":
+			return {
+				title: "Would have locked",
+				text: `${why} This is a dry run, so nothing was locked. The camera is off until you resume.`,
+			};
+		case "fault":
+			return {
+				title: "Protection fault",
+				text: `${why || "Monitoring stopped."} Turn protection off, then on again.`,
+			};
+		default:
+			return { title: "Protection is on", text: "" };
+	}
 }
 
 export function App() {
@@ -145,7 +193,7 @@ export function App() {
 			working(false);
 		}
 	}
-	const meetingActive = Boolean(status?.meetingSeconds);
+	const meetingActive = Boolean(status?.meetingSeconds) || Boolean(status?.armed);
 	useEffect(() => {
 		if (!meetingActive) return;
 		const timer = window.setInterval(refresh, 1000);
@@ -157,6 +205,23 @@ export function App() {
 	const verifier = mac ? "Touch ID or your password" : "Windows";
 	const strict = local?.profile === "strict";
 	const unavailable = busy || !desktop;
+	const live = status?.monitor ?? null;
+	const armed = status?.armed === true;
+	const arm = () =>
+		run(async () => {
+			await execute("arm", undefined);
+			return "Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.";
+		});
+	const disarm = () =>
+		run(async () => {
+			await execute("disarm", undefined);
+			return "Protection is off. The camera is off.";
+		});
+	const resume = () =>
+		run(async () => {
+			await execute("resume_monitoring", undefined);
+			return "Monitoring resumed. Face the camera to verify.";
+		});
 	const changeProfile = (profile: Profile) =>
 		run(async () => {
 			await execute("set_profile", { profile });
@@ -296,29 +361,77 @@ export function App() {
 												<i />
 												Protection status
 											</div>
-											<h2>Protection is off</h2>
+											<h2>{live ? describe(live).title : "Protection is off"}</h2>
 											<p>
-												Automatic locking is unavailable in this build. Use your
-												system shortcut when you step away.
+												{live
+													? describe(live).text
+													: mac
+														? "Turn on protection to watch for you with the camera. In this build lock requests are a dry run: they are logged, and nothing is locked."
+														: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
 											</p>
+											{live && (
+												<p className="banner">
+													Development mode · Dry-run lock · Liveness{" "}
+													{live.liveness ? "on" : "unavailable"} · Match
+													threshold {live.threshold} (uncalibrated)
+												</p>
+											)}
 											<div className="actions">
-												<button
-													type="button"
-													className="mint"
-													onClick={() => navigate("Setup")}
-												>
-													{local.consent ? "Continue setup" : "Start setup"}
-													<ArrowRight />
-												</button>
-												<button
-													type="button"
-													className="ghost"
-													disabled={unavailable}
-													onClick={simulate}
-												>
-													<Play />
-													Run simulation
-												</button>
+												{armed ? (
+													<>
+														{live?.state === "locked" && (
+															<button
+																type="button"
+																className="mint"
+																disabled={unavailable}
+																onClick={resume}
+															>
+																<Play />
+																Resume monitoring
+															</button>
+														)}
+														<button
+															type="button"
+															className="ghost"
+															disabled={unavailable}
+															onClick={disarm}
+														>
+															<ShieldOff />
+															Turn off protection
+														</button>
+													</>
+												) : (
+													<>
+														{mac && (
+															<button
+																type="button"
+																className="mint"
+																disabled={unavailable || !local.consent}
+																onClick={arm}
+															>
+																<Shield />
+																Turn on protection
+															</button>
+														)}
+														<button
+															type="button"
+															className={mac ? "ghost" : "mint"}
+															onClick={() => navigate("Setup")}
+														>
+															{local.consent ? "Continue setup" : "Start setup"}
+															<ArrowRight />
+														</button>
+														<button
+															type="button"
+															className="ghost"
+															disabled={unavailable}
+															onClick={simulate}
+														>
+															<Play />
+															Run simulation
+														</button>
+													</>
+												)}
 											</div>
 										</div>
 									</section>
@@ -355,7 +468,8 @@ export function App() {
 												<ScanFace />
 											</span>
 											<span>
-												Last verification<strong>Never</strong>
+												Last verification
+												<strong>{ago(live?.lastOwnerMs)}</strong>
 											</span>
 											<ChevronRight />
 										</button>
@@ -531,7 +645,7 @@ export function App() {
 										<h2>Absence profile</h2>
 										<p>
 											Choose how long the policy waits after losing sight of
-											you. Only the simulation uses this setting today.
+											you. Protection uses it from the next time it starts.
 										</p>
 										<div className="choices">
 											{(["strict", "balanced"] as const).map((profile) => (
@@ -540,7 +654,10 @@ export function App() {
 													key={profile}
 													aria-pressed={local.profile === profile}
 													disabled={
-														!windows || busy || local.profile === profile
+														!(windows || mac) ||
+														busy ||
+														armed ||
+														local.profile === profile
 													}
 													onClick={() => changeProfile(profile)}
 												>
@@ -679,11 +796,19 @@ export function App() {
 												"Camera consent": local.consent
 													? "Recorded"
 													: "Not granted",
-												"Camera stream": "Off",
-												"Recognition models": "Not loaded",
-												"Passive liveness": "Unavailable in this build",
-												"Automatic locking": "Disabled",
-												"Last owner verification": "Never",
+												"Camera stream": status.cameraActive ? "Active" : "Off",
+												"Recognition models": live
+													? `Loaded · match threshold ${live.threshold} (uncalibrated)`
+													: "Not loaded",
+												"Passive liveness": !live
+													? "Unavailable in this build"
+													: live.liveness
+														? "On"
+														: "Unavailable · accepted in development mode only",
+												"Automatic locking": live
+													? `Dry run · ${live.state}`
+													: "Off",
+												"Last owner verification": ago(live?.lastOwnerMs),
 											}).map(([term, value]) => (
 												<div key={term}>
 													<dt>{term}</dt>

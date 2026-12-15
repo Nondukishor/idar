@@ -18,6 +18,7 @@ fn settings() -> Settings {
         retry_delay: ms(50),
         attempts: 3,
         max_pause: ms(1000),
+        allow_unavailable_liveness: false,
     }
 }
 fn policy() -> Policy {
@@ -503,4 +504,48 @@ fn owner_loss_while_covered_and_unlock_do_not_reveal_windows() {
     assert!(p.status().covered);
     p.step(ms(2020), sample(2020, owner()));
     assert_eq!(p.step(ms(2220), sample(2220, owner())), Uncover);
+}
+#[test]
+fn development_liveness_accepts_only_unavailable() {
+    let dev = Settings {
+        allow_unavailable_liveness: true,
+        ..settings()
+    };
+    let unavailable = Observation {
+        liveness: Option::None,
+        ..owner()
+    };
+    // Without the flag, missing liveness never verifies.
+    let mut p = policy();
+    assert_eq!(p.step(ms(10), sample(10, unavailable)), None);
+    assert_eq!(p.status().state, State::Uncertain);
+
+    let mut p = Policy::start(dev, ms(0)).unwrap();
+    assert_eq!(p.step(ms(10), sample(10, unavailable)), None);
+    assert_eq!(p.status().state, State::Verified);
+    // Evidence for another frame is still discarded, not trusted.
+    let mut stale = owner();
+    stale.liveness = Some(evidence(5, Liveness::Live));
+    let event = Sample {
+        captured: ms(20),
+        sequence: 20,
+        observation: stale,
+    };
+    assert_eq!(p.step(ms(20), event), None);
+    assert_eq!(p.status().state, State::Verified);
+    // A confirmed spoof still locks.
+    let spoof = Observation {
+        liveness: Some(evidence(0, Liveness::Spoof)),
+        ..owner()
+    };
+    assert_eq!(p.step(ms(30), sample(30, spoof)), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::Spoof));
+    // An unknown face with good quality is still a replacement.
+    let mut p = Policy::start(dev, ms(0)).unwrap();
+    let stranger = Observation {
+        identity: Identity::Unknown,
+        ..unavailable
+    };
+    assert_eq!(p.step(ms(10), sample(10, stranger)), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::Replacement));
 }

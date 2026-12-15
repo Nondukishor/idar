@@ -1,0 +1,517 @@
+//! Live protection: camera, face models, policy worker and watchdog.
+//!
+//! macOS only in this build. Lock requests are a dry run: the policy runs
+//! for real, but a lock request records an event and stops the camera as if
+//! the session had locked. Nothing is locked. Liveness is unavailable and
+//! accepted only through the policy's development flag, which release
+//! builds refuse. The owner threshold is an uncalibrated development value.
+use serde::Serialize;
+use tauri::AppHandle;
+
+type Reply<T> = Result<T, &'static str>;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    /// Policy state, camelCase.
+    state: &'static str,
+    reason: Option<&'static str>,
+    camera: bool,
+    dry_run: bool,
+    liveness: bool,
+    threshold: f32,
+    /// Milliseconds since the owner was last matched, if ever.
+    last_owner_ms: Option<u64>,
+}
+impl View {
+    pub fn camera(&self) -> bool {
+        self.camera
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use mac::*;
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use crate::enroll::{DETECTOR, RECOGNIZER, RUNTIME, missing, model_dir};
+    use fs_camera::{CameraError, Frame, Stream, native};
+    use fs_face_engine::{sface::SFace, yunet::YuNet};
+    use fs_monitor::{
+        CaptureUnavailable, Lifecycle, Worker,
+        cadence::{Cadence, Rates},
+        pipeline::{Beats, Engine, Frames, Gates, run},
+        watchdog::{Supervisor, Watchdog},
+    };
+    use fs_platform::{PlatformError, ScreenLocker, SessionEvent};
+    use fs_security::{
+        State,
+        matching::{DEV_ACCEPT, Matcher},
+        policy::{Profile, Reason, Settings, Status},
+    };
+    use fs_storage::{
+        MacVault, StoreError,
+        desktop::{Change, Code, Profile as Preference},
+    };
+    use std::{
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+            mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+        },
+        thread::{self, JoinHandle},
+        time::{Duration, Instant},
+    };
+    use tauri::Manager;
+
+    /// A stalled capture or inference loop is treated as a failure after this.
+    const WATCHDOG: Duration = Duration::from_secs(3);
+    /// Detector score floor. Lower than the quality gate so bystanders count.
+    const DETECTION: f32 = 0.6;
+
+    enum Command {
+        Restart,
+        Stop,
+        Fault,
+        DryRunLock,
+        Watchdog,
+        Shutdown,
+    }
+
+    struct Hooks(Sender<Command>);
+    impl Lifecycle for Hooks {
+        fn restart_capture(&mut self) -> Result<(), CaptureUnavailable> {
+            self.0
+                .send(Command::Restart)
+                .map_err(|_| CaptureUnavailable)
+        }
+        fn stop_capture(&mut self) {
+            let _ = self.0.send(Command::Stop);
+        }
+        fn critical_fault(&mut self, _: Status) {
+            let _ = self.0.send(Command::Fault);
+        }
+    }
+    /// Never locks. Hands the request to the controller, which records it and
+    /// confirms it to the policy as a simulated session lock.
+    struct DryRun(Sender<Command>);
+    impl ScreenLocker for DryRun {
+        fn request_lock(&mut self) -> Result<(), PlatformError> {
+            self.0
+                .send(Command::DryRunLock)
+                .map_err(|_| PlatformError::RequestFailed)
+        }
+    }
+
+    struct Live {
+        stream: Stream,
+        max_age: Duration,
+    }
+    impl Frames for Live {
+        fn next(&mut self) -> Result<Frame, CameraError> {
+            self.stream.next_fresh(Duration::from_secs(4), self.max_age)
+        }
+    }
+
+    type Shared = Arc<Mutex<Engine<YuNet, SFace>>>;
+
+    struct Armed {
+        tx: Sender<Command>,
+        worker: Worker,
+        beats: Beats,
+        camera: Arc<AtomicBool>,
+        origin: Instant,
+        liveness: bool,
+        controller: Option<JoinHandle<()>>,
+    }
+    impl Drop for Armed {
+        fn drop(&mut self) {
+            let _ = self.tx.send(Command::Shutdown);
+            if let Some(t) = self.controller.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Monitor(Mutex<Option<Armed>>);
+    const BUSY: &str = "Protection state is unavailable. Restart FaceSentinel.";
+
+    pub fn armed(app: &AppHandle) -> bool {
+        app.state::<Monitor>()
+            .0
+            .lock()
+            .map(|a| a.is_some())
+            .unwrap_or(true)
+    }
+
+    fn settings(preference: Preference) -> Settings {
+        let ms = Duration::from_millis;
+        let (profile, freshness) = match preference {
+            Preference::Strict => (Profile::Strict, ms(400)),
+            Preference::Balanced => (Profile::Balanced, ms(1000)),
+        };
+        Settings {
+            profile,
+            // Covers camera start-up and the first match after arming or unlock.
+            startup: ms(10_000),
+            freshness,
+            // No shield adapter on macOS: an additional face is handled by lock.
+            restore_after: None,
+            bystander: ms(1000),
+            confirmation: ms(2000),
+            retry_delay: ms(500),
+            attempts: 3,
+            max_pause: ms(15 * 60_000),
+            allow_unavailable_liveness: true,
+        }
+    }
+
+    pub async fn arm(app: AppHandle, consent: bool, preference: Preference) -> Reply<()> {
+        if !consent {
+            return Err("Record camera consent before turning on protection.");
+        }
+        if armed(&app) {
+            return Err("Protection is already on.");
+        }
+        if !missing(&app).is_empty() {
+            return Err("Model files are missing. See Setup › Enrollment.");
+        }
+        let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
+        // Model checks, the keychain read and the camera prompt can block.
+        let (engine, device) = tauri::async_runtime::spawn_blocking(move || {
+            let runtime = dir.join(RUNTIME);
+            let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
+                .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
+            let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
+                .map_err(|_| "The recognition model failed verification against the manifest.")?;
+            let (templates, _) = MacVault::default().load().map_err(|e| match e {
+                StoreError::Missing => "Enroll your face before turning on protection.",
+                StoreError::Corrupt | StoreError::InvalidEnrollment => {
+                    "The saved enrollment is unreadable. Replace it in Setup."
+                }
+                _ => "The keychain did not release the enrollment. Allow access and try again.",
+            })?;
+            let matcher = Matcher::development(templates)
+                .map_err(|_| "The saved enrollment does not match this model. Replace it in Setup.")?;
+            native::request_access(Duration::from_secs(120)).map_err(|_| {
+                "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera."
+            })?;
+            let device = native::devices()
+                .ok()
+                .and_then(|d| d.into_iter().next())
+                .map(|(id, _)| id)
+                .ok_or("No camera was found.")?;
+            let engine = Engine::new(detector, recognizer, None, matcher, Gates::DEVELOPMENT);
+            Ok::<_, &'static str>((engine, device))
+        })
+        .await
+        .map_err(|_| "Protection could not start.")??;
+
+        let state = app.state::<Monitor>();
+        let mut slot = state.0.lock().map_err(|_| BUSY)?;
+        if slot.is_some() {
+            return Err("Protection is already on.");
+        }
+        let settings = settings(preference);
+        let origin = Instant::now();
+        let (tx, rx) = channel();
+        let liveness = engine.has_liveness();
+        let worker = Worker::spawn(origin, settings, DryRun(tx.clone()), Hooks(tx.clone()))
+            .map_err(|_| "Release builds require the liveness model. Protection stays off.")?;
+        let beats = Beats::default();
+        let mut watchdog = Watchdog::new(WATCHDOG, origin.elapsed()).ok_or(BUSY)?;
+        watchdog.capture = beats.capture.clone();
+        watchdog.inference = beats.inference.clone();
+        let alarm = tx.clone();
+        let supervisor = watchdog
+            .spawn(origin, worker.clone(), move || {
+                let _ = alarm.send(Command::Watchdog);
+            })
+            .map_err(|_| "Protection could not start.")?;
+        let camera = Arc::new(AtomicBool::new(false));
+        let controller = Controller {
+            app: app.clone(),
+            origin,
+            device,
+            max_age: settings.freshness / 2,
+            freshness: settings.freshness,
+            engine: Arc::new(Mutex::new(engine)),
+            worker: worker.clone(),
+            beats: beats.clone(),
+            camera: camera.clone(),
+            supervisor: Some(supervisor),
+            pipeline: None,
+            shown: None,
+        };
+        let thread = thread::Builder::new()
+            .name("facesentinel-monitor".into())
+            .spawn(move || controller.run(rx))
+            .map_err(|_| "Protection could not start.")?;
+        *slot = Some(Armed {
+            tx,
+            worker,
+            beats,
+            camera,
+            origin,
+            liveness,
+            controller: Some(thread),
+        });
+        drop(slot);
+        crate::save(&app, Change::Record(Code::ProtectionOn))
+    }
+
+    /// The caller must have verified the owner for `Operation::DisableProtection`.
+    pub fn disarm(app: &AppHandle) -> Reply<()> {
+        let armed = app.state::<Monitor>().0.lock().map_err(|_| BUSY)?.take();
+        if armed.is_none() {
+            return Ok(());
+        }
+        drop(armed);
+        tray(app, "Protection off", "FaceSentinel · Protection off");
+        crate::save(app, Change::Record(Code::ProtectionOff))
+    }
+
+    /// Dry run only: after a simulated lock, act as if the session unlocked.
+    pub fn resume(app: &AppHandle) -> Reply<()> {
+        let state = app.state::<Monitor>();
+        let slot = state.0.lock().map_err(|_| BUSY)?;
+        let armed = slot.as_ref().ok_or("Protection is off.")?;
+        if armed.worker.status().map(|s| s.state) != Some(State::Locked) {
+            return Err("Monitoring is already running.");
+        }
+        armed
+            .worker
+            .session(SessionEvent::Unlocked)
+            .map_err(|_| "Protection stopped. Turn it off and on again.")
+    }
+
+    pub fn view(app: &AppHandle) -> Option<View> {
+        let state = app.state::<Monitor>();
+        let slot = state.0.lock().ok()?;
+        let armed = slot.as_ref()?;
+        let status = armed.worker.status()?;
+        let now = armed.origin.elapsed();
+        Some(View {
+            state: state_name(status.state),
+            reason: status.reason.map(reason_name),
+            camera: armed.camera.load(Ordering::Acquire),
+            dry_run: true,
+            liveness: armed.liveness,
+            threshold: DEV_ACCEPT,
+            last_owner_ms: armed
+                .beats
+                .owner
+                .last()
+                .map(|t| now.saturating_sub(t).as_millis() as u64),
+        })
+    }
+
+    fn state_name(s: State) -> &'static str {
+        match s {
+            State::Disabled => "disabled",
+            State::Enrolling => "enrolling",
+            State::Starting => "starting",
+            State::Verified => "verified",
+            State::Uncertain => "uncertain",
+            State::Shielded => "shielded",
+            State::LockRequested => "lockRequested",
+            State::Locked => "locked",
+            State::Fault => "fault",
+            State::Paused => "paused",
+        }
+    }
+    fn reason_name(r: Reason) -> &'static str {
+        match r {
+            Reason::StartupExpired => "startupExpired",
+            Reason::OwnerMissing => "ownerMissing",
+            Reason::Replacement => "replacement",
+            Reason::Spoof => "spoof",
+            Reason::AdditionalFace => "additionalFace",
+            Reason::ShieldFailed => "shieldFailed",
+            Reason::CameraFailed => "cameraFailed",
+            Reason::InferenceFailed => "inferenceFailed",
+            Reason::StaleStream => "staleStream",
+            Reason::ClockRegression => "clockRegression",
+            Reason::RequestRejected => "requestRejected",
+            Reason::ConfirmationTimeout => "confirmationTimeout",
+        }
+    }
+    fn tray_text(s: State) -> &'static str {
+        match s {
+            State::Starting => "Protection on · Looking for you",
+            State::Verified => "Protection on · Verified",
+            State::Uncertain => "Protection on · Not sure it's you",
+            State::LockRequested | State::Locked => "Dry run · Would have locked",
+            State::Fault => "Protection fault",
+            State::Paused => "Protection paused",
+            _ => "Protection on",
+        }
+    }
+    fn tray(app: &AppHandle, text: &str, tooltip: &str) {
+        if let Some(item) = app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
+            let _ = item.set_text(text);
+        }
+        if let Some(icon) = app.tray_by_id("main") {
+            let _ = icon.set_tooltip(Some(tooltip));
+        }
+    }
+
+    struct Controller {
+        app: AppHandle,
+        origin: Instant,
+        device: String,
+        max_age: Duration,
+        freshness: Duration,
+        engine: Shared,
+        worker: Worker,
+        beats: Beats,
+        camera: Arc<AtomicBool>,
+        supervisor: Option<Supervisor>,
+        pipeline: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
+        shown: Option<State>,
+    }
+    impl Controller {
+        fn run(mut self, rx: Receiver<Command>) {
+            loop {
+                match rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(Command::Restart) => self.start(),
+                    Ok(Command::Stop) => self.stop(),
+                    Ok(Command::Fault) => {
+                        self.stop();
+                        let _ = crate::save(&self.app, Change::Record(Code::ProtectionFault));
+                    }
+                    Ok(Command::DryRunLock) => {
+                        let _ = crate::save(&self.app, Change::Record(Code::DryRunLock));
+                        // Confirm as a session lock so the policy stops capture
+                        // and waits for an unlock, as it would after a real lock.
+                        let _ = self
+                            .worker
+                            .submit(fs_security::policy::Event::SessionLocked);
+                    }
+                    Ok(Command::Watchdog) => {
+                        // The policy thread stopped or hung. With a real locker
+                        // this would lock directly; here it is recorded.
+                        self.stop();
+                        self.supervisor = None;
+                        let _ = crate::save(&self.app, Change::Record(Code::DryRunLock));
+                        let _ = crate::save(&self.app, Change::Record(Code::ProtectionFault));
+                        tray(
+                            &self.app,
+                            "Protection fault",
+                            "FaceSentinel · Protection fault",
+                        );
+                        self.shown = Some(State::Fault);
+                    }
+                    Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+                self.refresh_tray();
+            }
+            // Stop supervision before the worker handles go away.
+            self.supervisor = None;
+            self.stop();
+        }
+        fn refresh_tray(&mut self) {
+            if self.supervisor.is_none() {
+                return;
+            }
+            let Some(state) = self.worker.status().map(|s| s.state) else {
+                return;
+            };
+            if self.shown != Some(state) {
+                self.shown = Some(state);
+                let text = tray_text(state);
+                tray(&self.app, text, &format!("FaceSentinel · {text}"));
+            }
+        }
+        fn stop(&mut self) {
+            if let Some((stop, thread)) = self.pipeline.take() {
+                stop.store(true, Ordering::Release);
+                let _ = thread.join();
+            }
+            self.camera.store(false, Ordering::Release);
+        }
+        fn start(&mut self) {
+            self.stop();
+            // Give the new capture a full watchdog window to deliver frames.
+            let now = self.origin.elapsed();
+            self.beats.capture.beat(now);
+            self.beats.inference.beat(now);
+            let stream = {
+                let id = self.device.clone();
+                fs_camera::spawn_capture_at(self.origin, move |o| native::Device::open(id, o))
+            };
+            let Ok(stream) = stream else {
+                let _ = self.worker.submit(fs_security::policy::Event::CameraFailed);
+                return;
+            };
+            let stop = Arc::new(AtomicBool::new(false));
+            let (engine, worker, beats, flag) = (
+                self.engine.clone(),
+                self.worker.clone(),
+                self.beats.clone(),
+                stop.clone(),
+            );
+            let camera = self.camera.clone();
+            let (max_age, freshness) = (self.max_age, self.freshness);
+            camera.store(true, Ordering::Release);
+            let thread = thread::Builder::new()
+                .name("facesentinel-inference".into())
+                .spawn(move || {
+                    let mut frames = Live { stream, max_age };
+                    if let (Ok(mut engine), Some(mut cadence)) =
+                        (engine.lock(), Cadence::new(Rates::DEFAULT, freshness))
+                    {
+                        run(
+                            &mut frames,
+                            &mut engine,
+                            &mut cadence,
+                            &worker,
+                            &beats,
+                            &flag,
+                        );
+                    } else {
+                        let _ = worker.submit(fs_security::policy::Event::InferenceFailed);
+                    }
+                    camera.store(false, Ordering::Release);
+                });
+            match thread {
+                Ok(t) => self.pipeline = Some((stop, t)),
+                Err(_) => {
+                    self.camera.store(false, Ordering::Release);
+                    let _ = self
+                        .worker
+                        .submit(fs_security::policy::Event::InferenceFailed);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub use other::*;
+#[cfg(not(target_os = "macos"))]
+mod other {
+    use super::*;
+    use fs_storage::desktop::Profile as Preference;
+    #[derive(Default)]
+    pub struct Monitor {
+        _unsupported: (),
+    }
+    pub fn armed(_: &AppHandle) -> bool {
+        false
+    }
+    pub async fn arm(_: AppHandle, _: bool, _: Preference) -> Reply<()> {
+        Err("Live protection is available on macOS in this build.")
+    }
+    pub fn disarm(_: &AppHandle) -> Reply<()> {
+        Ok(())
+    }
+    pub fn resume(_: &AppHandle) -> Reply<()> {
+        Err("Protection is off.")
+    }
+    pub fn view(_: &AppHandle) -> Option<View> {
+        None
+    }
+}

@@ -29,6 +29,9 @@ pub struct Settings {
     pub retry_delay: Time,
     pub attempts: u8,
     pub max_pause: Time,
+    /// Development only: treat "liveness unavailable" as passing. A confirmed
+    /// spoof still locks. `Policy::start` refuses this in release builds.
+    pub allow_unavailable_liveness: bool,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -129,6 +132,7 @@ impl Policy {
                 .iter()
                 .any(|d| d.is_zero() || now.checked_add(*d).is_none())
             || config.freshness > config.profile.absence()
+            || (config.allow_unavailable_liveness && !cfg!(debug_assertions))
         {
             return None;
         }
@@ -384,6 +388,10 @@ impl Policy {
         if liveness == Liveness::Spoof {
             return self.lock(Reason::Spoof);
         }
+        let liveness = match liveness {
+            Liveness::Unavailable if self.config.allow_unavailable_liveness => Liveness::Live,
+            other => other,
+        };
         if o.identity == Identity::Unknown && o.quality_ok {
             return self.lock(Reason::Replacement);
         }

@@ -113,11 +113,11 @@ type Reply<T> = Result<T, &'static str>;
 
 pub const TARGET: u8 = 7;
 #[cfg(target_os = "macos")]
-const RUNTIME: &str = "libonnxruntime.dylib";
+pub(crate) const RUNTIME: &str = "libonnxruntime.dylib";
 #[cfg(not(target_os = "macos"))]
-const RUNTIME: &str = "onnxruntime.dll";
-const DETECTOR: &str = "face_detection_yunet_2023mar.onnx";
-const RECOGNIZER: &str = "face_recognition_sface_2021dec_int8.onnx";
+pub(crate) const RUNTIME: &str = "onnxruntime.dll";
+pub(crate) const DETECTOR: &str = "face_detection_yunet_2023mar.onnx";
+pub(crate) const RECOGNIZER: &str = "face_recognition_sface_2021dec_int8.onnx";
 
 #[derive(Clone, Copy, Serialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -143,13 +143,13 @@ pub struct Report {
     hint: Option<&'static str>,
 }
 
-fn model_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+pub(crate) fn model_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path()
         .app_local_data_dir()
         .ok()
         .map(|d| d.join("models"))
 }
-fn missing(app: &AppHandle) -> Vec<&'static str> {
+pub(crate) fn missing(app: &AppHandle) -> Vec<&'static str> {
     let dir = model_dir(app);
     [RUNTIME, DETECTOR, RECOGNIZER]
         .into_iter()

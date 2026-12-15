@@ -297,3 +297,68 @@ it("parses preview frames with face boxes", async () => {
 	expect(parseFrame(bytes.slice(0, 12).buffer)).toBeNull();
 	expect(parseFrame("nope")).toBeNull();
 });
+
+const mac = {
+	...base,
+	windows: false,
+	platform: "macos",
+	startup: null,
+	local: { ...base.local, consent: true },
+};
+const live = (state: string, reason: string | null = null) => ({
+	...mac,
+	armed: true,
+	cameraActive: state !== "locked",
+	monitor: {
+		state,
+		reason,
+		camera: state !== "locked",
+		dryRun: true,
+		liveness: false,
+		threshold: 0.363,
+		lastOwnerMs: 800,
+	},
+});
+
+it("turns protection on from the overview on macOS", async () => {
+	ipc.mockResolvedValue(mac);
+	render(<App />);
+	await screen.findByText("Protection is off");
+	ipc.mockResolvedValueOnce(null);
+	fireEvent.click(button("Turn on protection"));
+	await screen.findByText(/Lock requests are a dry run/);
+	expect(ipc.mock.calls.filter(([cmd]) => cmd === "arm")).toHaveLength(1);
+});
+
+it("labels development mode and shows live verification", async () => {
+	ipc.mockResolvedValue(live("verified"));
+	render(<App />);
+	await screen.findByText("Protection is on");
+	expect(screen.getByText(/Dry-run lock · Liveness unavailable/)).toBeTruthy();
+	expect(screen.getByText("Just now")).toBeTruthy();
+	expect(screen.queryByText("Turn on protection")).toBeNull();
+	expect(screen.queryByText("Resume monitoring")).toBeNull();
+	fireEvent.click(button("Diagnostics"));
+	expect(
+		screen.getByText("Passive liveness").nextElementSibling?.textContent,
+	).toBe("Unavailable · accepted in development mode only");
+	expect(
+		screen.getByText("Automatic locking").nextElementSibling?.textContent,
+	).toBe("Dry run · verified");
+});
+
+it("explains a dry-run lock and offers resume and turn off", async () => {
+	ipc.mockResolvedValue(live("locked", "ownerMissing"));
+	render(<App />);
+	await screen.findByText("Would have locked");
+	expect(screen.getByText(/out of view for longer/)).toBeTruthy();
+	ipc.mockResolvedValueOnce(null);
+	fireEvent.click(button("Resume monitoring"));
+	await screen.findByText(/Monitoring resumed/);
+	ipc.mockRejectedValueOnce("Verification was canceled or unsuccessful.");
+	fireEvent.click(button("Turn off protection"));
+	await screen.findByText(/canceled or unsuccessful/);
+	const calls = ipc.mock.calls.map(([cmd]) => cmd);
+	expect(calls).toContain("resume_monitoring");
+	expect(calls).toContain("disarm");
+});

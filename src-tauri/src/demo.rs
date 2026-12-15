@@ -24,6 +24,7 @@ pub fn run(preference: Preference) -> super::Reply<u64> {
         retry_delay: ms(100),
         attempts: 2,
         max_pause: ms(60000),
+        allow_unavailable_liveness: false,
     };
     let failure = "The simulated lock sequence did not complete.";
     let mut policy = Policy::start(settings, Duration::ZERO).ok_or(failure)?;
@@ -98,6 +99,7 @@ pub fn shield(local: &super::Snapshot, meeting: Duration) -> super::Reply<&'stat
         retry_delay: ms(100),
         attempts: 2,
         max_pause: ms(60000),
+        allow_unavailable_liveness: false,
     };
     let error = "The bystander simulation did not complete.";
     let mut policy = Policy::start(settings, Duration::ZERO).ok_or(error)?;

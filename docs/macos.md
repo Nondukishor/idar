@@ -1,7 +1,8 @@
 # macOS enrollment (development)
 
-Automatic protection stays off on macOS. Monitoring and the native lock are
-not implemented there. This build adds:
+Protection can be turned on from the Overview once you have enrolled.
+Lock requests are a **dry run**: they are logged and nothing is locked.
+See [ADR 0010](adr/0010-live-pipeline.md). This build adds:
 
 - **Verification.** `fs_platform::MacVerifier` uses LocalAuthentication
   with `LAPolicyDeviceOwnerAuthentication`. The system prompt offers Touch ID
@@ -68,5 +69,27 @@ choose **Verify and save** and verify again. **Replace enrollment** and
   item. Signing and the data-protection keychain need an Apple Developer identity.
 - Same-user malware, administrators and a compromised OS are outside the
   boundary, as on Windows.
-- No templates are read for matching yet. Monitoring, native lock, session
-  events and startup are future macOS work (plan Phase 8).
+- Monitoring matches against the keychain templates with an uncalibrated
+  0.363 cosine threshold, and runs without liveness in development mode.
+  A release build refuses to arm without a liveness model.
+- There is no native lock, no session or sleep notification handling and
+  no launch at login on macOS yet (plan Phase 8).
+
+## Live protection (dry run)
+
+1. Enroll as above, then open **Overview** and choose **Turn on
+   protection**. The app checks the models, reads your enrollment from the
+   keychain (macOS may ask to allow this for an unsigned build) and starts
+   the camera.
+2. The headline follows the policy: *Looking for you*, *Protection is
+   on*, *Not sure it's you*. **Last verification** shows when you were last
+   matched. The tray shows the same state.
+3. Step away. After the absence window (0.5 s Strict, 1.5 s Balanced) the
+   dashboard shows *Would have locked* with the reason, Activity records
+   a dry-run lock, and the camera stops. Choose **Resume monitoring** to
+   start again.
+4. **Turn off protection** asks for Touch ID or your password. So does
+   quitting from the tray or with Cmd+Q while protection is on.
+
+Another face in view for a second also counts as a dry-run lock, because
+no privacy shield exists on macOS.

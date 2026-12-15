@@ -1,4 +1,4 @@
-//! One dispatcher owns the policy and locker. The desktop shell does not start it.
+//! One dispatcher owns the policy and locker.
 use super::Clock;
 use fs_platform::{ScreenLocker, SessionEvent, shield::Shield};
 use fs_security::policy::{Effect, Event, Policy, Settings, Status};
@@ -279,6 +279,14 @@ impl Worker {
         self.tx
             .send(Event::AuthorizedPause(duration))
             .map_err(|_| WorkerError::Stopped)
+    }
+    /// The most recently published policy status.
+    pub fn status(&self) -> Option<Status> {
+        self.history
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .back()
+            .map(|r| r.status)
     }
     pub fn history(&self) -> Vec<Record> {
         self.history

@@ -20,6 +20,44 @@ export const labels = {
 	lockSubmitted: "Windows lock requested",
 	lockFailed: "Windows lock request failed",
 	retentionChanged: "Activity retention changed",
+	protectionOn: "Protection turned on (lock dry run)",
+	protectionOff: "Protection turned off",
+	dryRunLock: "Dry run: a lock would have been requested",
+	protectionFault: "Protection fault",
+};
+export type MonitorState =
+	| "starting"
+	| "verified"
+	| "uncertain"
+	| "shielded"
+	| "lockRequested"
+	| "locked"
+	| "fault"
+	| "paused"
+	| "disabled"
+	| "enrolling";
+export type Monitor = {
+	state: MonitorState;
+	reason: string | null;
+	camera: boolean;
+	dryRun: boolean;
+	liveness: boolean;
+	threshold: number;
+	lastOwnerMs: number | null;
+};
+export const reasons: Record<string, string> = {
+	startupExpired: "You weren't recognized soon enough after start-up.",
+	ownerMissing: "You were out of view for longer than the absence window.",
+	replacement: "Someone other than you was in front of the camera.",
+	spoof: "The liveness check flagged a presentation attack.",
+	additionalFace: "Another face stayed in view.",
+	shieldFailed: "The privacy shield could not cover windows.",
+	cameraFailed: "The camera stopped or disconnected.",
+	inferenceFailed: "The face models failed on a frame.",
+	staleStream: "Frames stopped arriving in time.",
+	clockRegression: "The monotonic clock went backwards.",
+	requestRejected: "The lock request was rejected.",
+	confirmationTimeout: "The lock was not confirmed in time.",
 };
 export type Entry = { at: number; code: keyof typeof labels };
 export type Profile = "balanced" | "strict";
@@ -38,6 +76,7 @@ export type Status = {
 	startup: boolean | null;
 	cameraActive: boolean;
 	armed: boolean;
+	monitor?: Monitor | null;
 	version: string;
 };
 export const desktop = isTauri();
@@ -72,6 +111,9 @@ type Commands = {
 	clear_activity: undefined;
 	lock_now: undefined;
 	export_activity: undefined;
+	arm: undefined;
+	disarm: undefined;
+	resume_monitoring: undefined;
 };
 export async function execute<K extends keyof Commands>(
 	name: K,

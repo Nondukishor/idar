@@ -60,6 +60,7 @@ fn start(fail: bool, startup: u64) -> (Worker, Receiver<Notice>) {
         retry_delay: ms(10),
         attempts: 2,
         max_pause: ms(500),
+        allow_unavailable_liveness: false,
     };
     let (tx, rx) = channel();
     let worker = Worker::spawn(
@@ -165,6 +166,7 @@ fn failed_cover_requests_lock_through_dispatcher() {
             retry_delay: ms(100),
             attempts: 2,
             max_pause: ms(500),
+            allow_unavailable_liveness: false,
         },
         hooks(),
         hooks(),
@@ -243,6 +245,7 @@ fn watchdog_locks_directly_when_policy_thread_panics() {
             retry_delay: ms(10),
             attempts: 2,
             max_pause: ms(500),
+            allow_unavailable_liveness: false,
         },
         Panics,
         Hooks {
@@ -291,6 +294,7 @@ fn watchdog_locks_directly_when_policy_thread_hangs() {
             retry_delay: ms(10),
             attempts: 2,
             max_pause: ms(500),
+            allow_unavailable_liveness: false,
         },
         Hangs(Mutex::new(gate)),
         Hooks {
