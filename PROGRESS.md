@@ -157,3 +157,38 @@ Next validate the desktop checklist on Windows, including authorization
 denials, startup reversal, lock confirmation and recovery. Live enrollment,
 monitoring, authenticated armed quit and pause, and the end-to-end demo
 remain gated by earlier checks. No hosted CI run or release packaging.
+
+# Phase 5 — 2026-12-16 — in progress
+
+Added single-model MiniFASNet V2 inference, pinned offline conversion,
+original-frame enrollment checks, track-bound liveness evidence, explicit
+unavailability in Diagnostics and the pad_report utility. See [reproduction
+and evaluation](docs/phase5.md) and [ADR 0006](docs/adr/0006-liveness.md).
+
+## Checks on Apple Silicon
+
+- Verified the upstream Git blobs and SHA-256 pins. Ran
+  `scripts/convert_minifas.py` three times with the pinned environment.
+  Outputs matched byte for byte. A modified checkpoint was rejected before
+  output. The pinned legacy PyTorch exporter emits a deprecation warning.
+- `cargo test --release -p fs-face-engine -- --ignored --nocapture` passed
+  all three reference checks. Four MiniFASNet crops matched OpenCV exactly.
+  Maximum PyTorch probability difference was below 0.00000054.
+- Passed `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace` (41 passed). Locked all-feature checks also
+  passed. The first all-feature test overlapped a Vite rebuild and lost
+  generated assets. Rerunning sequentially after the frontend build passed.
+- Windows MSVC all-target, all-feature workspace Clippy passed with Homebrew
+  LLVM on PATH. Frontend lint, typecheck, build, three manifest tests and
+  six UI tests passed. The Tauri debug build without bundling passed.
+- Exercised `cargo run -p fs-security --bin pad_report` with fabricated
+  scores for genuine, print, phone, tablet and virtual trials only.
+
+## Remaining gate
+
+No consented evaluation corpus was supplied. Real APCER, BPCER, nonresponse,
+lighting and virtual camera results remain unmeasured. Next calibrate on a
+separate cohort and publish held-out results with counts and limitations.
+No production thresholds, live tracking, camera use, enrollment, actual OS
+lock or arming were enabled. Prior Windows gates and checkpoint licensing
+review remain open. No model weights or biometric data were committed.
