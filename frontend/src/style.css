@@ -1,0 +1,49 @@
+body {
+	background: #0e222c;
+	color: #eef9fa;
+	font: 16px / 1.5 system-ui;
+}
+main {
+	min-height: 100vh;
+	display: grid;
+	grid-template-rows: auto 1fr auto;
+}
+header,
+footer {
+	padding: 20px 5%;
+}
+header {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	border-bottom: 1px solid #28414b;
+}
+small,
+p,
+footer {
+	color: #b3cbd2;
+}
+section,
+footer {
+	text-align: center;
+}
+section {
+	margin: auto;
+	padding: 28px;
+	max-width: 410px;
+}
+svg,
+strong {
+	color: #55e3b7;
+}
+h1 {
+	margin: 12px 0 6px;
+	letter-spacing: -1px;
+}
+p {
+	margin: 0;
+}
+footer {
+	font-size: 14px;
+}

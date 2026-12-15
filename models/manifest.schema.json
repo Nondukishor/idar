@@ -1,0 +1,69 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["schemaVersion", "models"],
+	"properties": {
+		"schemaVersion": { "const": 1 },
+		"models": { "type": "array", "items": { "$ref": "#/definitions/model" } }
+	},
+	"definitions": {
+		"text": { "type": "string", "pattern": "\\S" },
+		"tensors": {
+			"type": "array",
+			"minItems": 1,
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["name", "shape", "dtype"],
+				"properties": {
+					"name": { "$ref": "#/definitions/text" },
+					"dtype": { "$ref": "#/definitions/text" },
+					"shape": {
+						"type": "array",
+						"items": {
+							"oneOf": [
+								{ "type": "integer", "minimum": 1 },
+								{ "$ref": "#/definitions/text" }
+							]
+						}
+					}
+				}
+			}
+		},
+		"model": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"version",
+				"upstreamRevision",
+				"sourceUrl",
+				"sha256",
+				"bytes",
+				"license",
+				"inputs",
+				"outputs",
+				"colorOrder",
+				"normalization",
+				"cropAlignment",
+				"quantization"
+			],
+			"properties": {
+				"id": { "$ref": "#/definitions/text" },
+				"version": { "$ref": "#/definitions/text" },
+				"upstreamRevision": { "$ref": "#/definitions/text" },
+				"sourceUrl": { "type": "string", "pattern": "^https://[^\\s/]+" },
+				"sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+				"bytes": { "type": "integer", "minimum": 1 },
+				"license": { "$ref": "#/definitions/text" },
+				"inputs": { "$ref": "#/definitions/tensors" },
+				"outputs": { "$ref": "#/definitions/tensors" },
+				"colorOrder": { "$ref": "#/definitions/text" },
+				"normalization": { "$ref": "#/definitions/text" },
+				"cropAlignment": { "$ref": "#/definitions/text" },
+				"quantization": { "$ref": "#/definitions/text" }
+			}
+		}
+	}
+}
