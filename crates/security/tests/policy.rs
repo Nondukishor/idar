@@ -1,0 +1,319 @@
+use Effect::*;
+use Event::*;
+use fs_face_engine::Liveness;
+use fs_security::{Health, Identity, Observation, State, policy::*};
+use std::time::Duration as Time;
+
+fn ms(v: u64) -> Time {
+    Time::from_millis(v)
+}
+fn settings() -> Settings {
+    Settings {
+        profile: Profile::Strict,
+        startup: ms(800),
+        freshness: ms(300),
+        bystander: ms(150),
+        confirmation: ms(200),
+        retry_delay: ms(50),
+        attempts: 3,
+        max_pause: ms(1000),
+    }
+}
+fn policy() -> Policy {
+    Policy::start(settings(), ms(0)).unwrap()
+}
+fn owner() -> Observation {
+    Observation {
+        identity: Identity::Owner,
+        quality_ok: true,
+        liveness: Liveness::Live,
+        additional_faces: 0,
+        fresh: true,
+        health: Health::Healthy,
+    }
+}
+fn sample(t: u64, observation: Observation) -> Event {
+    Sample {
+        captured: ms(t),
+        sequence: t,
+        observation,
+    }
+}
+fn missing() -> Observation {
+    Observation {
+        identity: Identity::Absent,
+        ..owner()
+    }
+}
+fn verified() -> Policy {
+    let mut p = policy();
+    assert_eq!(p.step(ms(10), sample(10, owner())), None);
+    assert_eq!(p.status().state, State::Verified);
+    p
+}
+
+#[test]
+fn startup_and_stall_have_independent_deadlines() {
+    let mut p = policy();
+    assert_eq!(p.step(ms(799), Tick), None);
+    assert_eq!(p.step(ms(800), sample(800, owner())), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::StartupExpired));
+    let mut p = verified();
+    assert_eq!(p.step(ms(310), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::StaleStream));
+}
+
+#[test]
+fn alternating_failures_cannot_extend_deadline() {
+    for profile in [Profile::Strict, Profile::Balanced] {
+        let mut p = Policy::start(
+            Settings {
+                profile,
+                ..settings()
+            },
+            Time::ZERO,
+        )
+        .unwrap();
+        p.step(ms(10), sample(10, owner()));
+        p.step(ms(50), sample(50, missing()));
+        let end = if matches!(profile, Profile::Strict) {
+            550
+        } else {
+            1550
+        };
+        let failures = [
+            Observation {
+                quality_ok: false,
+                ..owner()
+            },
+            Observation {
+                identity: Identity::Ambiguous,
+                ..owner()
+            },
+            Observation {
+                liveness: Liveness::Unavailable,
+                ..owner()
+            },
+        ];
+        for (i, t) in (150..end).step_by(100).enumerate() {
+            assert_eq!(p.step(ms(t), sample(t, failures[i % 3])), None);
+            assert_eq!(p.status().state, State::Uncertain);
+        }
+        assert_eq!(p.step(ms(end), sample(end, owner())), RequestLock);
+        assert_eq!(p.status().reason, Some(Reason::OwnerMissing));
+    }
+}
+
+#[test]
+fn owner_recovery_cancels_uncertainty() {
+    let mut p = verified();
+    for t in [50, 300] {
+        p.step(ms(t), sample(t, missing()));
+    }
+    assert_eq!(p.step(ms(549), sample(549, owner())), None);
+    assert_eq!(p.step(ms(550), Tick), None);
+    assert_eq!(p.status().state, State::Verified);
+}
+
+#[test]
+fn immediate_failures_are_idempotent() {
+    for (event, reason) in [
+        (CameraFailed, Reason::CameraFailed),
+        (InferenceFailed, Reason::InferenceFailed),
+        (
+            sample(
+                20,
+                Observation {
+                    identity: Identity::Unknown,
+                    ..owner()
+                },
+            ),
+            Reason::Replacement,
+        ),
+        (
+            sample(
+                20,
+                Observation {
+                    liveness: Liveness::Spoof,
+                    ..owner()
+                },
+            ),
+            Reason::Spoof,
+        ),
+        (
+            sample(
+                20,
+                Observation {
+                    fresh: false,
+                    ..owner()
+                },
+            ),
+            Reason::StaleStream,
+        ),
+        (
+            sample(
+                20,
+                Observation {
+                    health: Health::CaptureFailed,
+                    ..owner()
+                },
+            ),
+            Reason::CameraFailed,
+        ),
+        (
+            sample(
+                20,
+                Observation {
+                    health: Health::InferenceFailed,
+                    ..owner()
+                },
+            ),
+            Reason::InferenceFailed,
+        ),
+        (sample(10, owner()), Reason::StaleStream),
+        (sample(21, owner()), Reason::StaleStream),
+    ] {
+        let mut p = verified();
+        assert_eq!(p.step(ms(20), event), RequestLock);
+        assert_eq!(p.status().reason, Some(reason));
+        for e in [
+            CameraFailed,
+            Resume,
+            SessionUnlocked,
+            sample(21, owner()),
+            AuthorizedPause(ms(1)),
+        ] {
+            assert_eq!(p.step(ms(21), e), None);
+        }
+        assert_eq!(p.status().attempts, 1);
+        assert_eq!(p.status().state, State::LockRequested);
+    }
+}
+
+#[test]
+fn delayed_evidence_and_clock_regression_fail_closed() {
+    let mut p = policy();
+    assert_eq!(p.step(ms(400), sample(20, owner())), RequestLock);
+    let mut p = verified();
+    assert_eq!(p.step(ms(9), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::ClockRegression));
+}
+
+#[test]
+fn bystander_requires_confirmation() {
+    let mut p = verified();
+    let extra = Observation {
+        additional_faces: 1,
+        ..owner()
+    };
+    p.step(ms(20), sample(20, extra));
+    p.step(ms(169), sample(169, owner()));
+    assert_eq!(p.step(ms(170), Tick), None);
+    p.step(ms(180), sample(180, extra));
+    p.step(ms(250), sample(250, extra));
+    assert_eq!(p.step(ms(330), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::AdditionalFace));
+}
+
+#[test]
+fn only_confirmation_stops_capture_and_unlock_requires_new_evidence() {
+    let mut p = verified();
+    assert_eq!(p.step(ms(20), CameraFailed), RequestLock);
+    assert_eq!(p.step(ms(60), SessionLocked), StopCapture);
+    for e in [SessionLocked, CameraFailed, Resume, Tick] {
+        assert_eq!(p.step(ms(600), e), None)
+    }
+    assert_eq!(p.status().state, State::Locked);
+    assert_eq!(p.step(ms(601), SessionUnlocked), RestartCapture);
+    assert_eq!(p.status().state, State::Starting);
+    assert_eq!(p.step(ms(610), sample(600, owner())), RequestLock);
+}
+
+#[test]
+fn confirmation_timeout_exhausts_budget_and_late_confirmation_is_accepted() {
+    let mut p = verified();
+    p.step(ms(20), CameraFailed);
+    for t in [220, 420] {
+        assert_eq!(p.step(ms(t), Tick), RequestLock)
+    }
+    assert_eq!(p.step(ms(620), Tick), CriticalFault);
+    assert_eq!(p.status().state, State::Fault);
+    assert_eq!(p.status().last_failure, Some(Reason::ConfirmationTimeout));
+    assert_eq!(p.step(ms(900), Resume), None);
+    assert_eq!(p.step(ms(901), SessionLocked), StopCapture);
+}
+
+#[test]
+fn rejections_back_off_and_stop() {
+    let mut p = verified();
+    p.step(ms(20), InferenceFailed);
+    for t in [70, 120] {
+        assert_eq!(p.rejected(), None);
+        assert_eq!(p.step(ms(t - 1), Tick), None);
+        assert_eq!(p.step(ms(t), Tick), RequestLock);
+    }
+    assert_eq!(p.rejected(), CriticalFault);
+    assert_eq!(p.status().attempts, 3);
+    assert_eq!(p.status().last_failure, Some(Reason::RequestRejected));
+    assert_eq!(p.step(ms(10000), Tick), None);
+}
+
+#[test]
+fn suspend_resume_and_pause_expiry_invalidate_trust() {
+    let mut p = verified();
+    p.step(ms(20), Suspend);
+    assert!(p.next_deadline().is_none());
+    assert_eq!(p.step(ms(10000), Resume), RestartCapture);
+    assert_eq!(p.status().state, State::Starting);
+    assert_eq!(p.step(ms(10001), sample(10001, owner())), None);
+    for d in [0, 1001] {
+        p.step(ms(10002), AuthorizedPause(ms(d)));
+        assert_eq!(p.status().state, State::Verified);
+    }
+    p.step(ms(10003), AuthorizedPause(ms(500)));
+    assert_eq!(p.status().pause_until, Some(ms(10503)));
+    p.step(ms(10400), AuthorizedPause(ms(1000)));
+    assert_eq!(p.step(ms(10503), Tick), RestartCapture);
+    assert_eq!(p.step(ms(11303), Tick), RequestLock);
+}
+
+#[test]
+fn invalid_settings_are_rejected() {
+    let config = settings();
+    for invalid in [
+        Settings {
+            attempts: 0,
+            ..config
+        },
+        Settings {
+            confirmation: Time::ZERO,
+            ..config
+        },
+        Settings {
+            freshness: ms(501),
+            ..config
+        },
+    ] {
+        assert!(Policy::start(invalid, Time::ZERO).is_none());
+    }
+}
+
+#[test]
+fn pending_bystander_cannot_be_paused_and_clears_on_absence() {
+    let mut p = verified();
+    p.step(
+        ms(20),
+        sample(
+            20,
+            Observation {
+                additional_faces: 1,
+                ..owner()
+            },
+        ),
+    );
+    p.step(ms(21), AuthorizedPause(ms(500)));
+    assert_eq!(p.status().state, State::Verified);
+    p.step(ms(50), sample(50, missing()));
+    assert_eq!(p.step(ms(170), Tick), None);
+    assert_eq!(p.status().state, State::Uncertain);
+}

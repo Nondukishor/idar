@@ -1,17 +1,20 @@
 use fs_face_engine::{Embedding, Liveness};
 #[derive(Clone)]
 pub struct TemplateSet(pub Vec<Embedding>);
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Identity {
     Owner,
     Unknown,
     Ambiguous,
     Absent,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Health {
     Healthy,
     CaptureFailed,
     InferenceFailed,
 }
+#[derive(Clone, Copy)]
 pub struct Observation {
     pub identity: Identity,
     pub quality_ok: bool,
@@ -20,7 +23,7 @@ pub struct Observation {
     pub fresh: bool,
     pub health: Health,
 }
-#[derive(Default, PartialEq, Debug)]
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub enum State {
     #[default]
     Disabled,
@@ -37,3 +40,4 @@ pub enum State {
 mod enrollment;
 pub use enrollment::*;
 pub mod evaluation;
+pub mod policy;
