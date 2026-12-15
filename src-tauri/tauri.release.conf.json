@@ -1,0 +1,34 @@
+{
+	"bundle": {
+		"active": true,
+		"targets": [
+			"nsis"
+		],
+		"createUpdaterArtifacts": false,
+		"resources": {
+			"../models/manifest.json": "models/manifest.json",
+			"../target/release-notices/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+			"../target/release-notices/sbom.cdx.json": "sbom.cdx.json"
+		},
+		"windows": {
+			"digestAlgorithm": "sha256",
+			"allowDowngrades": false,
+			"signCommand": {
+				"cmd": "powershell.exe",
+				"args": [
+					"-NoProfile",
+					"-NonInteractive",
+					"-ExecutionPolicy",
+					"Bypass",
+					"-File",
+					"../scripts/sign-windows.ps1",
+					"%1"
+				]
+			},
+			"nsis": {
+				"installMode": "currentUser",
+				"installerHooks": "./installer-hooks.nsh"
+			}
+		}
+	}
+}

@@ -1,0 +1,41 @@
+name: Windows release candidate
+# Manual only. Produces a signed NSIS installer or fails. Requires a code-signing
+# certificate available to signtool on the runner (FS_SIGN_THUMBPRINT) and a
+# timestamp URL. The preflight fails while any blocker in docs/release-checklist.md is open.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      FS_SIGN_THUMBPRINT: ${{ secrets.FS_SIGN_THUMBPRINT }}
+      FS_TIMESTAMP_URL: ${{ secrets.FS_TIMESTAMP_URL }}
+      FS_MODEL_DIR: ${{ vars.FS_MODEL_DIR }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: rustup toolchain install stable --profile minimal
+      - run: npm --prefix frontend ci
+      - run: python3 -I scripts/release.py notices
+      - run: python3 -I scripts/release.py preflight
+      - run: npm --prefix frontend run desktop -- build --config src-tauri/tauri.release.conf.json
+      - name: Verify Authenticode signatures
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem target/release/bundle/nsis/*.exe) + @(Get-Item target/release/facesentinel.exe)
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            if ($s.Status -ne 'Valid') { throw "$($f.Name): $($s.Status)" }
+            Write-Output "$($f.Name): $($s.SignerCertificate.Subject)"
+          }
+          Get-FileHash -Algorithm SHA256 $files | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        with:
+          name: facesentinel-windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release-notices
