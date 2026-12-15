@@ -60,3 +60,37 @@ capture latency, disconnect and permission behavior still need native testing.
 Next run the finite probe on a consenting Windows test system. Expand reference
 coverage to licensed camera-like fixtures before treating detection as validated.
 No hosted CI run, release license clearance, runtime packaging or armed mode.
+
+# Phase 2 — 2026-12-15 — in progress
+
+Added five-point RGB alignment, SFace INT8 inference, versioned cosine,
+quality and consistency checks, offline error-rate calculations, Windows
+verification and a DPAPI vault. See [checks](docs/phase2.md) and
+[ADR 0003](docs/adr/0003-enrollment.md). The shell remains disabled.
+
+## Checks
+
+- Verified the temporary SFace file against OpenCV Zoo SHA-256
+  `2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a`
+  and size 9896933. Inspected float32 data [1,3,112,112] and fc1 [1,128].
+- Initial parity exposed concurrent runtime initialization and alignment
+  rounding errors. Shared the runtime and used full-precision bilinear sampling.
+  Ran scripts/sface_reference.py and
+  `cargo test --release -p fs-face-engine --test parity -- --ignored --nocapture`.
+  Both parity tests passed. Five synthetic SFace crops gave cosine
+  0.9972985–0.99908006 and maximum mean absolute pixel error 0.000293
+  with OpenCV 5.1.0 and ORT 1.23.2 on Apple Silicon.
+- Passed `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` (15 passed, two parity tests run separately)
+  and all-feature checks. Windows MSVC cross-target Clippy passed for the
+  four changed Rust libraries and their tests.
+- Frontend lint, two manifest tests and production build including typecheck passed.
+
+## Open gates
+
+Native Windows verification prompts, encrypted roundtrip, ACLs, recovery and
+Phase 1 hardware tests remain unverified. Mock denials and synthetic metrics
+passed locally. No real identity data, threshold calibration or FP32 comparison.
+Next run native Windows tests and the consented evaluation described above.
+The minimum similarity aggregation is experimental. No camera, OS lock,
+arming or user enrollment was activated. No weights committed.
