@@ -167,12 +167,12 @@ These are the original cross-platform milestones. Use section 17 for the active 
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (macOS Milestone A implementation)
+### Status — 2026-12-16 (macOS Milestone B in progress)
 A checked item records the work described. Hardware acceptance is tracked separately. See [progress](PROGRESS.md) and [design decisions](docs/adr/).
 
 Only Phase 0 has passed its acceptance gate. Hosted CI remains pending. Phases 1–7 have implementations with outstanding Windows hardware, calibration and release checks. The owner completed one macOS enrollment. A full armed session on hardware remains unverified. The first Linux adapters passed cross-target Clippy and still need native testing.
 
-Milestone A passed 91 Rust tests with four ignored, frontend lint and typecheck, three manifest tests and 27 dashboard tests. The read-only macOS app listing passed separately. Windows and Linux cross-target Clippy passed before Milestone A. Native runs on those platforms remain open.
+Milestone B passed 98 Rust tests with four ignored, frontend lint and typecheck, three manifest tests and 29 dashboard tests. The read-only macOS app listing passed separately. Windows and Linux cross-target Clippy passed before Milestone A. Native runs on those platforms remain open.
 
 - **Cross-cutting**
   - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
@@ -181,13 +181,13 @@ Milestone A passed 91 Rust tests with four ignored, frontend lint and typecheck,
   - [x] Real lock in the live pipeline on macOS, confirmed by OS lock notifications (ADR 0011).
   - [x] IPC allowlist covers every command, with a test that keeps handlers, manifest and capability identical (ADR 0012).
   - [ ] Windows in-app enrollment and arming with `WindowsLocker` and WTS confirmation: code in place (ADR 0013), type-checked for Windows from macOS only; needs an owner run on Windows hardware.
-  - [ ] Remove development-only shortcuts before any release: `allow_unavailable_liveness` (refused in release builds already), the uncalibrated 0.363/0.25 match thresholds and the monitoring quality gates (`Gates::DEVELOPMENT`).
+  - [ ] Remove development-only shortcuts before any release: `allow_unavailable_liveness` (refused in release builds already), the uncalibrated 0.363/0.25 match thresholds and the experimental quality limits in `src-tauri/macos-development.json`.
 - **1 — Camera + detection**
   - [ ] Windows hardware capture probe: latency, disconnect, permission denial, webcam busy.
   - [ ] Reference parity on licensed camera-like fixtures (only synthetic inputs so far).
 - **2 — Recognition + enrollment**
   - [ ] Native Windows verification prompt, DPAPI encrypted roundtrip, ACLs and recovery.
-  - [ ] Consented genuine/impostor evaluation, INT8 vs FP32 comparison, threshold calibration. Live matching uses best-of-set aggregation; the offline evaluator still uses the experimental minimum. Pick one with data.
+  - [ ] Consented genuine/impostor evaluation, INT8 vs FP32 comparison, threshold calibration. Live and offline matching share best-of-set aggregation. Recompute any historical minimum-score results.
 - **3 — Policy + native lock**
   - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
   - [x] Critical fault surfaced in dashboard and tray and recorded in the event log (macOS).
@@ -223,7 +223,7 @@ Milestone A passed 91 Rust tests with four ignored, frontend lint and typecheck,
   - [x] Remembered protection across relaunch and launch at login (ADR 0012); restore failures are visible.
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
-  - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item and signed runtime validation. The build script already pins the ONNX Runtime archive.
+  - [ ] macOS release: Developer ID signing, notarization and signed runtime and migration validation. The build script already pins the ONNX Runtime archive.
   - [x] Rebuilt the local Apple Silicon DMG with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
   - [x] Replaced the placeholder with a 1024×1024 SVG, desktop icons and a monochrome macOS menu bar icon. Verified the packaged ICNS against the source asset.
   - [x] Applied the new shield and visor design to the dashboard and browser favicon. The [editable SVG](frontend/public/facesentinel.svg) is the source for the desktop icon set.
@@ -274,7 +274,7 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ## 17. macOS production checklist
 
-**Release decision as of 2026-12-16 — blocked.** One enrollment and a verified local DMG are recorded. A complete armed session, production calibration and signed installation are still unverified. Milestone A is implemented with mock coverage. Complete native acceptance and prepare Milestone B calibration and licensing.
+**Release decision as of 2026-12-16 — blocked.** One enrollment and a verified local DMG are recorded. A complete armed session, production calibration and signed installation are still unverified. Milestone A is implemented with mock coverage. Complete native acceptance, consented evaluation, licensing and signed migration checks.
 
 ### A. Complete the macOS features
 
@@ -288,9 +288,14 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ### B. Replace development settings with evaluated settings
 
-- [ ] Replace `Matcher::development` and `Gates::DEVELOPMENT` with versioned, calibrated recognition and quality settings. Align best-of-set live matching with the offline evaluation method. Compare INT8 and FP32 on consented data.
-- [ ] Measure false acceptance and rejection, spoof acceptance, genuine rejection and nonresponse by lighting, pose and attack type on held-out subjects. Document supported cameras and limitations. Verify release builds reject missing, invalid or mismatched models and bands.
-- [ ] Complete the planned data-protection Keychain and SMAppService work. Test migration of existing enrollment, login preference and remembered protection, including denied access and visible restore failures.
+[Mac profiles, evaluation protocol and migration](docs/adr/0017-macos-calibration.md)
+
+- [x] Share best-of-set cosine scoring between offline evaluation and live matching. Load versioned recognition and quality limits for Mac enrollment and monitoring. The local profile retains experimental values.
+- [x] Add paired INT8/FP32 score reporting with subject separation, lighting, pose and nonresponse. Extend presentation attack reporting with pose. Tested with synthetic inputs.
+- [x] Bind the build to the manifest, bands and staged runtime. Reject altered models or bands, and reject a development profile in distribution mode.
+- [x] Add authenticated migration to SMAppService and a distribution-only data protection Keychain path. Test registration pending, denial, interrupted migration, conflicts, remembered dry runs and visible restore errors with mocks.
+- [ ] Collect consented calibration and subject-disjoint held-out trials. Generate paired INT8/FP32 scores, measure FAR, FRR, APCER, BPCER and nonresponse by condition. Publish supported cameras, limitations and a reviewed profile with its evidence digest.
+- [ ] Verify the signed Mac upgrade with real Keychain access and denied prompts, legacy startup preference, pending approval, relaunch, remembered protection and retry. Verify runtime integrity after signing.
 
 ### C. Prove stability on a real Mac
 

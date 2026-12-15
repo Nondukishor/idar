@@ -4,7 +4,7 @@ Protection can be turned on from the Overview once you have enrolled.
 It locks the screen with the system Lock Screen shortcut, or runs as a
 **dry run** that only logs lock requests if you choose that. See
 [ADR 0010](adr/0010-live-pipeline.md) and [ADR 0011](adr/0011-macos-lock.md).
-This build adds:
+See [Mac profiles and migration](adr/0017-macos-calibration.md) for the distinction between local and distribution builds.
 
 - **Verification.** `fs_platform::MacVerifier` uses LocalAuthentication
   with `LAPolicyDeviceOwnerAuthentication`. The system prompt offers Touch ID
@@ -13,7 +13,7 @@ This build adds:
   protected change prompts again. The other protected settings (profile,
   retention, clearing activity) use the same prompt on macOS.
 - **Storage.** `fs_storage::MacVault` stores the encoded templates as a
-  generic password item in your login keychain (service
+  generic password item in the development build’s login keychain (service
   `dev.facesentinel.desktop`, account `face-templates`). The item is marked
   not to synchronize. Starting, saving and deleting an enrollment each
   require verification. A status check reads attributes only, never the secret.
@@ -43,7 +43,7 @@ The dashboard shows the folder and lists any that are missing.
 | `face_recognition_sface_2021dec_int8.onnx` | `sourceUrl` of `sface-int8` |
 | `libonnxruntime.dylib` | The ONNX Runtime CPU release for your architecture from Microsoft (tested with 1.23.2). Copy `lib/libonnxruntime.<version>.dylib` to this name. |
 
-A release build also needs two liveness files before it will turn on protection.
+Mac enrollment and protection both require the liveness files.
 Development builds use them when both are present.
 
 | File | Source |
@@ -61,13 +61,10 @@ pinned checkpoint, and checks each against its SHA-256 pin. Downloads and
 the conversion environment are cached in `target/model-cache`. Set
 `FS_MODEL_DIR` to a folder of already verified files to skip downloads.
 
-The bands cannot be downloaded. Commit the bands you validated to
-`models/liveness-bands.txt`, or set `FS_LIVENESS_BANDS` to their path.
-The build fails without them.
-
-Every model is checked against its pinned size and SHA-256 before it is
-used. The runtime library is native code that is not pinned yet, so only
-use an official release.
+The checked-in bands and matching development profile are experimental.
+For an evaluated build, supply the reviewed bands and profile together,
+as described in [ADR 0017](adr/0017-macos-calibration.md). A release build
+pins its staged runtime and verifies the models and bands before use.
 
 ## Enroll
 
@@ -85,7 +82,7 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 
 ## Limitations
 
-- The liveness check is off and the quality gates (detector score 0.9,
+- Liveness is required. The local quality gates (detector score 0.9,
   face at least 96 px, sample agreement cosine 0.5, sharpness 15) are
   uncalibrated development values. A photo or video might enroll. The UI says so.
 - Development builds are unsigned. After a rebuild, macOS may ask again for
@@ -97,11 +94,11 @@ choose **Verify and save** and verify again. **Replace enrollment** and
   0.363 cosine threshold. It runs liveness only when the model and bands
   are installed, and otherwise only in development mode: a release build
   refuses to arm without them, before asking for any permission.
-  Enrollment does not run liveness.
+  Enrollment checks liveness on each accepted sample.
 - Locking needs Accessibility permission, and a rebuilt debug app may
   need it granted again.
-- Launch at login uses a LaunchAgent pointing at the app's current path.
-  If you move or rebuild the app somewhere else, toggle the setting again.
+- Launch at login uses SMAppService on macOS 13 and later. Verify migration
+  of a previous LaunchAgent in Settings. Confirm any pending approval in Login Items.
 
 ## Live protection
 

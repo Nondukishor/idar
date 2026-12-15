@@ -469,3 +469,30 @@ locks were exercised. Next run the native Milestone A acceptance checklist
 in plan.md on a consenting test account. Calibration, stability testing,
 licensing, distribution signing and notarization remain open. No Windows
 or Linux validation was run in this macOS-only milestone.
+
+## macOS Milestone B in progress — 2026-12-16
+
+See [ADR 0017](docs/adr/0017-macos-calibration.md) for the profile format,
+data protocol, Keychain migration and login item behavior. Live and offline
+matching now use the same best-cosine score. The paired recognition reporter
+and pose-aware PAD reporter ran on synthetic fixtures only.
+
+On Apple Silicon macOS, passed `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets --locked -- -D warnings` and
+`cargo test --workspace --locked`. Both default and all-feature runs passed
+98 Rust tests with four optional checks ignored (three model reference
+comparisons and interactive app listing). Frontend lint, build with
+typecheck, three manifest tests and 29 dashboard tests passed via npm.
+
+Negative `cargo check -p facesentinel --locked` builds rejected a synthetic
+altered detector, changed bands and distribution mode with the development
+profile. `CI=true pnpm run tauri build -- --bundles dmg` created the
+21.72 MiB ad-hoc development image. `hdiutil verify` passed and all mounted
+model resources matched the staged files byte for byte. DMG SHA-256
+`e1e742c4666cf529eb6b738c336a7f3cb87b7182faef2d56b553a36c416ff915`.
+
+No consented subject corpus or reviewed production profile was supplied.
+There is no real accuracy result or production threshold change. Signed
+Keychain migration, SMAppService registration and login restore require
+native acceptance. No camera, OS lock, real Keychain or login setting was
+used in these checks. Other platforms remain deferred.
