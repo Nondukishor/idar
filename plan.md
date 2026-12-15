@@ -157,49 +157,57 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16
-Legend: [x] gate passed locally · [ ] code landed, gate still open. Details in `PROGRESS.md`.
+### Status — 2026-12-16 (updated after the macOS live pipeline)
+Legend: [x] done · [ ] still open. Details in `PROGRESS.md`; decisions in `docs/adr/`.
 
-Phase 0 is the only gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. What is left:
+Phase 0 is the only phase gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. macOS (Phase 8, brought forward) now runs real protection end to end in code, but the owner has not yet exercised it on hardware. What is left:
 
 - **Cross-cutting**
   - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
   - [ ] Run `cargo deny` / RustSec locally or in CI (local install was denied).
-  - [x] Wire the live pipeline (camera → detection → recognition → liveness → policy worker, adaptive cadence, watchdog) into the shell. Done on macOS with a dry-run lock, development liveness and a 0.363 dev threshold (ADR 0010).
-  - [x] Real lock in the live pipeline on macOS: Control-Command-Q via Core Graphics, confirmed by OS lock notifications (ADR 0011).
+  - [x] Live pipeline in the app: camera → YuNet → SFace → matcher → policy worker, adaptive cadence, watchdog (macOS, ADR 0010).
+  - [x] Real lock in the live pipeline on macOS, confirmed by OS lock notifications (ADR 0011).
+  - [x] IPC allowlist covers every command, with a test that keeps handlers, manifest and capability identical (ADR 0012).
   - [ ] Windows in-app enrollment and arming with `WindowsLocker` and WTS confirmation.
+  - [ ] Remove development-only shortcuts before any release: `allow_unavailable_liveness` (refused in release builds already), the uncalibrated 0.363/0.25 match thresholds and the monitoring quality gates (`Gates::DEVELOPMENT`).
 - **1 — Camera + detection**
   - [ ] Windows hardware capture probe: latency, disconnect, permission denial, webcam busy.
   - [ ] Reference parity on licensed camera-like fixtures (only synthetic inputs so far).
 - **2 — Recognition + enrollment**
   - [ ] Native Windows verification prompt, DPAPI encrypted roundtrip, ACLs and recovery.
-  - [ ] Consented genuine/impostor evaluation, INT8 vs FP32 comparison, threshold calibration. Minimum-similarity aggregation is still experimental.
+  - [ ] Consented genuine/impostor evaluation, INT8 vs FP32 comparison, threshold calibration. Live matching uses best-of-set aggregation; the offline evaluator still uses the experimental minimum. Pick one with data.
 - **3 — Policy + native lock**
   - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
-  - [ ] User-facing critical alert, tray countdown and durable event log connected to the worker.
+  - [x] Critical fault surfaced in dashboard and tray and recorded in the event log (macOS).
+  - [ ] Authenticated timed pause with tray countdown: the policy supports it, but no platform exposes it (tray item stays disabled; `request_pause` is Windows-only and unwired).
+  - [ ] Event log records only codes (on/off, lock requested/failed, dry-run lock, fault); per-transition reasons are shown live but not persisted.
 - **4 — Desktop MVP**
   - [ ] Visual review and native tray interaction (not done by the agent).
   - [ ] Windows checklist: authorization denials, startup opt-in/reversal, lock confirmation, recovery.
-  - [ ] End-to-end onboarding → armed → lock demo; authenticated armed quit and pause.
+  - [x] Authenticated quit while armed, including Cmd+Q (macOS).
+  - [ ] End-to-end onboarding → armed → lock demo run by the owner.
 - **5 — Liveness**
   - [ ] Consented PAD corpus: measured APCER/BPCER/nonresponse by attack type, lighting, virtual camera; held-out calibration; publish limitations.
   - [ ] MiniFASNet checkpoint licensing review.
+  - [ ] Ship and load the liveness model in the app (none is installed on macOS; monitoring runs in development mode).
 - **6 — Privacy shield**
   - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
   - [ ] Authentication and tray expiry of meeting mode on Windows.
+  - [ ] macOS shield adapter: none exists, so an additional face for 1 s locks instead of covering apps.
 - **7 — Optimization/release**
-  - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration (see ADR/PROGRESS).
+  - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration. Now measurable on macOS to confirmed lock.
   - [ ] Real model timings, RSS, CPU, battery and false-locks/hour on reference hardware.
   - [ ] Signing certificate, signed NSIS installer, clean install/update/uninstall on a Windows VM.
   - [ ] Clear the 9 release-preflight blockers; finalize app identifier (`dev.facesentinel.desktop` is provisional).
-- **8 — Cross-platform** (started early on macOS)
-  - [x] macOS code: Touch ID/password verification, login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
-  - [x] Armed monitoring on macOS (dry-run lock, authenticated turn-off and quit).
-  - [x] macOS native lock, session lock/unlock, user switching and sleep/wake notifications (code; not yet exercised by the owner).
-  - [ ] Owner-run session on real hardware: lock confirmation, unlock and re-verification, sleep/wake, false-lock rate, absence-to-confirmed-lock latency.
-  - [x] Remembered protection across relaunch and launch at login on macOS (ADR 0012); restore failures are visible.
-  - [ ] macOS liveness (off) and quality-threshold calibration.
-  - [ ] Agent-verified view of the enrollment preview/face box.
+- **8 — Cross-platform** (macOS brought forward)
+  - [x] macOS verification (Touch ID/password), login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
+  - [x] Armed monitoring with real lock or explicit dry run; authenticated turn-off and quit.
+  - [x] Session lock/unlock, user switching and sleep/wake notifications.
+  - [x] Remembered protection across relaunch and launch at login (ADR 0012); restore failures are visible.
+  - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
+  - [ ] macOS liveness and quality-threshold calibration.
+  - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item, pinned ONNX Runtime dylib.
+  - [ ] Agent-verified view of the enrollment preview/face box and live dashboard.
   - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.
 
 ## 15. Test and benchmark matrix
