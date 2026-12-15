@@ -334,3 +334,22 @@ The agent did not turn on protection, open the camera or read the
 keychain. The owner needs to run the dry-run steps in docs/macos.md.
 No real lock is requested anywhere in the pipeline. Session and sleep
 notifications, persisted arming and Windows arming remain open.
+
+## Real macOS lock — 2026-12-16
+
+Protection now locks the Mac by posting Control-Command-Q through Core
+Graphics, after Accessibility permission. Locks count only once macOS
+reports them, through the screen lock notifications. Unlock, user
+switching, sleep and wake reset or suspend the policy. The watchdog locks
+directly if the policy thread fails. Dry run remains an explicit option,
+and Lock now works on macOS too. See [ADR 0011](docs/adr/0011-macos-lock.md).
+
+Formatting, both Clippy targets, Windows cross-Clippy, 70 Rust tests
+(3 ignored), frontend lint, typecheck, 3 manifest and 16 UI tests and the
+debug app build passed. No new Rust test covers the Core Graphics or
+notification calls: they need a logged-in GUI session.
+
+Not run: the agent posted no keystroke, locked nothing and enabled no
+permission. A launch smoke test was skipped because the owner's own
+FaceSentinel instance was running and the single-instance guard handed
+off to it. The owner needs to run the steps in docs/macos.md.

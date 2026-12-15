@@ -125,10 +125,20 @@ function describe(m: LiveMonitor): { title: string; text: string } {
 			};
 		case "lockRequested":
 		case "locked":
-			return {
-				title: "Would have locked",
-				text: `${why} This is a dry run, so nothing was locked. The camera is off until you resume.`,
-			};
+			if (m.dryRun)
+				return {
+					title: "Would have locked",
+					text: `${why} This is a dry run, so nothing was locked. The camera is off until you resume.`,
+				};
+			return m.state === "locked"
+				? {
+						title: "Locked",
+						text: `${why} Sign in to macOS to unlock. FaceSentinel verifies you again afterwards. If this page still shows Locked after you signed in, choose Resume monitoring.`,
+					}
+				: {
+						title: "Locking",
+						text: `${why} Waiting for macOS to confirm the lock.`,
+					};
 		case "fault":
 			return {
 				title: "Protection fault",
@@ -207,10 +217,13 @@ export function App() {
 	const unavailable = busy || !desktop;
 	const live = status?.monitor ?? null;
 	const armed = status?.armed === true;
+	const [dryRun, setDryRun] = useState(false);
 	const arm = () =>
 		run(async () => {
-			await execute("arm", undefined);
-			return "Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.";
+			await execute("arm", { dryRun });
+			return dryRun
+				? "Protection is on. Lock requests are a dry run: they are logged, and nothing is locked."
+				: "Protection is on. Your Mac locks when you step away.";
 		});
 	const disarm = () =>
 		run(async () => {
@@ -309,7 +322,7 @@ export function App() {
 						<CloudOff />
 						Offline only
 					</span>
-					{windows && (
+					{(windows || mac) && (
 						<button
 							type="button"
 							disabled={busy}
@@ -366,12 +379,13 @@ export function App() {
 												{live
 													? describe(live).text
 													: mac
-														? "Turn on protection to watch for you with the camera. In this build lock requests are a dry run: they are logged, and nothing is locked."
+														? "Turn on protection to watch for you with the camera. Your Mac locks when you step away. The first time, macOS asks you to allow FaceSentinel under Accessibility so it can lock the screen."
 														: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
 											</p>
 											{live && (
 												<p className="banner">
-													Development mode · Dry-run lock · Liveness{" "}
+													Development mode ·{" "}
+													{live.dryRun ? "Dry-run lock" : "Real lock"} · Liveness{" "}
 													{live.liveness ? "on" : "unavailable"} · Match
 													threshold {live.threshold} (uncalibrated)
 												</p>
@@ -403,15 +417,26 @@ export function App() {
 												) : (
 													<>
 														{mac && (
-															<button
-																type="button"
-																className="mint"
-																disabled={unavailable || !local.consent}
-																onClick={arm}
-															>
-																<Shield />
-																Turn on protection
-															</button>
+															<>
+																<button
+																	type="button"
+																	className="mint"
+																	disabled={unavailable || !local.consent}
+																	onClick={arm}
+																>
+																	<Shield />
+																	Turn on protection
+																</button>
+																<label>
+																	<input
+																		type="checkbox"
+																		checked={dryRun}
+																		disabled={unavailable}
+																		onChange={(e) => setDryRun(e.target.checked)}
+																	/>
+																	Dry run (log lock requests, don't lock)
+																</label>
+															</>
 														)}
 														<button
 															type="button"
@@ -879,7 +904,9 @@ export function App() {
 				</h2>
 				<p>
 					{confirm === "lock_now"
-						? "Windows will lock your current session. Sign in through Windows to return."
+						? mac
+							? "macOS will lock your screen. Sign in to macOS to return."
+							: "Windows will lock your current session. Sign in through Windows to return."
 						: "This removes all activity entries from the app. Existing exports stay on disk."}
 				</p>
 				<div className="actions">
@@ -896,7 +923,9 @@ export function App() {
 								run(async () => {
 									await execute(cmd, undefined);
 									return cmd === "lock_now"
-										? "Request sent to Windows. Lock confirmation is unavailable here."
+										? mac
+											? "Lock shortcut sent to macOS."
+											: "Request sent to Windows. Lock confirmation is unavailable here."
 										: "Activity cleared.";
 								});
 						}}

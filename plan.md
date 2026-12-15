@@ -166,7 +166,8 @@ Phase 0 is the only gate passed (hosted CI never ran: the repository has no remo
   - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
   - [ ] Run `cargo deny` / RustSec locally or in CI (local install was denied).
   - [x] Wire the live pipeline (camera → detection → recognition → liveness → policy worker, adaptive cadence, watchdog) into the shell. Done on macOS with a dry-run lock, development liveness and a 0.363 dev threshold (ADR 0010).
-  - [ ] Real lock in the live pipeline (Windows `WindowsLocker`, a macOS mechanism), and Windows in-app enrollment so Windows can arm.
+  - [x] Real lock in the live pipeline on macOS: Control-Command-Q via Core Graphics, confirmed by OS lock notifications (ADR 0011).
+  - [ ] Windows in-app enrollment and arming with `WindowsLocker` and WTS confirmation.
 - **1 — Camera + detection**
   - [ ] Windows hardware capture probe: latency, disconnect, permission denial, webcam busy.
   - [ ] Reference parity on licensed camera-like fixtures (only synthetic inputs so far).
@@ -194,8 +195,9 @@ Phase 0 is the only gate passed (hosted CI never ran: the repository has no remo
 - **8 — Cross-platform** (started early on macOS)
   - [x] macOS code: Touch ID/password verification, login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
   - [x] Armed monitoring on macOS (dry-run lock, authenticated turn-off and quit).
-  - [ ] macOS native lock, session lock/unlock and sleep/wake notifications; persisted armed state and launch at login.
-  - [ ] Owner-run dry-run session on real hardware: false "would have locked" rate, absence-to-request latency.
+  - [x] macOS native lock, session lock/unlock, user switching and sleep/wake notifications (code; not yet exercised by the owner).
+  - [ ] Owner-run session on real hardware: lock confirmation, unlock and re-verification, sleep/wake, false-lock rate, absence-to-confirmed-lock latency.
+  - [ ] Persisted armed state and launch at login on macOS.
   - [ ] macOS liveness (off) and quality-threshold calibration.
   - [ ] Agent-verified view of the enrollment preview/face box.
   - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.

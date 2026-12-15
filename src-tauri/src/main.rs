@@ -230,9 +230,27 @@ fn request_lock(app: &AppHandle) -> Reply<()> {
     save(app, Change::Record(code))?;
     result.map_err(|_| "Windows rejected the lock request. Use Win + L.")
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn request_lock(app: &AppHandle) -> Reply<()> {
+    use fs_platform::{MacLocker, ScreenLocker, macos_session};
+    if !macos_session::can_lock() {
+        macos_session::request_lock_access();
+        return Err(
+            "FaceSentinel needs permission to lock your Mac. Allow it in System Settings › Privacy & Security › Accessibility. Or press Control-Command-Q.",
+        );
+    }
+    let result = MacLocker.request_lock();
+    let code = if result.is_ok() {
+        Code::LockSubmitted
+    } else {
+        Code::LockFailed
+    };
+    save(app, Change::Record(code))?;
+    result.map_err(|_| "macOS did not accept the lock shortcut. Press Control-Command-Q.")
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 fn request_lock(_: &AppHandle) -> Reply<()> {
-    Err("Manual locking requires Windows.")
+    Err("Manual locking requires Windows or macOS.")
 }
 #[tauri::command]
 fn lock_now(app: AppHandle) -> Reply<()> {
@@ -240,9 +258,9 @@ fn lock_now(app: AppHandle) -> Reply<()> {
 }
 
 #[tauri::command]
-async fn arm(app: AppHandle) -> Reply<()> {
+async fn arm(app: AppHandle, dry_run: bool) -> Reply<()> {
     let local = access(&app, DesktopStore::snapshot)?;
-    monitor::arm(app, local.consent, local.profile).await
+    monitor::arm(app, local.consent, local.profile, dry_run).await
 }
 /// Turning protection off always needs fresh OS verification.
 #[tauri::command]
@@ -328,8 +346,14 @@ fn main() {
             app.manage(shield::Meeting::default());
             app.manage(enroll::Enroller::default());
             app.manage(monitor::Monitor::default());
+            // Screen lock, unlock, sleep and wake confirm and reset protection.
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                fs_platform::macos_session::observe(move |event| monitor::session(&handle, event));
+            }
             let open = item("open", "Open FaceSentinel", true)?;
-            let lock = item("lock", "Lock now", cfg!(windows))?;
+            let lock = item("lock", "Lock now", cfg!(any(windows, target_os = "macos")))?;
             let pause = item("pause", "Pause protection", false)?;
             let quit = item("quit", "Quit FaceSentinel", true)?;
             let sep = PredefinedMenuItem::separator(app)?;

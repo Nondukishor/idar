@@ -17,8 +17,8 @@ export const labels = {
 	startupEnabled: "Launch at sign-in enabled",
 	startupDisabled: "Launch at sign-in disabled",
 	simulation: "Lock simulation passed",
-	lockSubmitted: "Windows lock requested",
-	lockFailed: "Windows lock request failed",
+	lockSubmitted: "Lock requested",
+	lockFailed: "Lock request failed",
 	retentionChanged: "Activity retention changed",
 	protectionOn: "Protection turned on (lock dry run)",
 	protectionOff: "Protection turned off",
@@ -111,7 +111,7 @@ type Commands = {
 	clear_activity: undefined;
 	lock_now: undefined;
 	export_activity: undefined;
-	arm: undefined;
+	arm: { dryRun: boolean };
 	disarm: undefined;
 	resume_monitoring: undefined;
 };

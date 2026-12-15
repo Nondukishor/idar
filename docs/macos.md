@@ -1,8 +1,10 @@
 # macOS enrollment (development)
 
 Protection can be turned on from the Overview once you have enrolled.
-Lock requests are a **dry run**: they are logged and nothing is locked.
-See [ADR 0010](adr/0010-live-pipeline.md). This build adds:
+It locks the screen with the system Lock Screen shortcut, or runs as a
+**dry run** that only logs lock requests if you choose that. See
+[ADR 0010](adr/0010-live-pipeline.md) and [ADR 0011](adr/0011-macos-lock.md).
+This build adds:
 
 - **Verification.** `fs_platform::MacVerifier` uses LocalAuthentication
   with `LAPolicyDeviceOwnerAuthentication`. The system prompt offers Touch ID
@@ -72,24 +74,30 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 - Monitoring matches against the keychain templates with an uncalibrated
   0.363 cosine threshold, and runs without liveness in development mode.
   A release build refuses to arm without a liveness model.
-- There is no native lock, no session or sleep notification handling and
+- Locking needs Accessibility permission, and a rebuilt debug app may
+  need it granted again. Protection is off after relaunch, and there is
   no launch at login on macOS yet (plan Phase 8).
 
-## Live protection (dry run)
+## Live protection
 
 1. Enroll as above, then open **Overview** and choose **Turn on
-   protection**. The app checks the models, reads your enrollment from the
-   keychain (macOS may ask to allow this for an unsigned build) and starts
-   the camera.
+   protection**. Leave **Dry run** unticked for a real lock. The first
+   time, macOS asks you to allow FaceSentinel under Privacy & Security ›
+   Accessibility. Allow it, then choose **Turn on protection** again. The
+   app checks the models, reads your enrollment from the keychain (macOS
+   may ask to allow this for an unsigned build) and starts the camera.
 2. The headline follows the policy: *Looking for you*, *Protection is
    on*, *Not sure it's you*. **Last verification** shows when you were last
    matched. The tray shows the same state.
-3. Step away. After the absence window (0.5 s Strict, 1.5 s Balanced) the
-   dashboard shows *Would have locked* with the reason, Activity records
-   a dry-run lock, and the camera stops. Choose **Resume monitoring** to
-   start again.
+3. Step away. After the absence window (0.5 s Strict, 1.5 s Balanced)
+   your Mac locks and the camera stops. Sign in as usual; FaceSentinel
+   starts the camera again and must recognise you within 10 seconds.
+   Sleep and wake are handled the same way. In dry run, the dashboard
+   instead shows *Would have locked* and **Resume monitoring** starts
+   again. If the lock is not confirmed by macOS after three tries, the
+   dashboard shows a protection fault.
 4. **Turn off protection** asks for Touch ID or your password. So does
    quitting from the tray or with Cmd+Q while protection is on.
 
-Another face in view for a second also counts as a dry-run lock, because
-no privacy shield exists on macOS.
+Another face in view for a second also locks, because no privacy shield
+exists on macOS. **Lock now** in the header and tray locks immediately.

@@ -1,8 +1,9 @@
 //! Live protection: camera, face models, policy worker and watchdog.
 //!
-//! macOS only in this build. Lock requests are a dry run: the policy runs
-//! for real, but a lock request records an event and stops the camera as if
-//! the session had locked. Nothing is locked. Liveness is unavailable and
+//! macOS only in this build. A lock request posts the system Lock Screen
+//! shortcut and is confirmed only by the OS lock notification. In dry-run
+//! mode it instead records an event and is confirmed as a simulated session
+//! lock, so nothing is locked. Liveness is unavailable and
 //! accepted only through the policy's development flag, which release
 //! builds refuse. The owner threshold is an uncalibrated development value.
 use serde::Serialize;
@@ -43,7 +44,7 @@ mod mac {
         pipeline::{Beats, Engine, Frames, Gates, run},
         watchdog::{Supervisor, Watchdog},
     };
-    use fs_platform::{PlatformError, ScreenLocker, SessionEvent};
+    use fs_platform::{MacLocker, PlatformError, ScreenLocker, SessionEvent, macos_session};
     use fs_security::{
         State,
         matching::{DEV_ACCEPT, Matcher},
@@ -74,6 +75,9 @@ mod mac {
         Stop,
         Fault,
         DryRunLock,
+        /// A real lock request was posted (true) or refused (false).
+        Requested(bool),
+        Session(SessionEvent),
         Watchdog,
         Shutdown,
     }
@@ -92,14 +96,25 @@ mod mac {
             let _ = self.0.send(Command::Fault);
         }
     }
-    /// Never locks. Hands the request to the controller, which records it and
-    /// confirms it to the policy as a simulated session lock.
-    struct DryRun(Sender<Command>);
-    impl ScreenLocker for DryRun {
+    /// Dry run never locks: the controller records the request and confirms
+    /// it to the policy as a simulated session lock. Real posts the system
+    /// shortcut; the OS lock notification confirms it.
+    enum Locker {
+        DryRun(Sender<Command>),
+        Real(Sender<Command>),
+    }
+    impl ScreenLocker for Locker {
         fn request_lock(&mut self) -> Result<(), PlatformError> {
-            self.0
-                .send(Command::DryRunLock)
-                .map_err(|_| PlatformError::RequestFailed)
+            match self {
+                Self::DryRun(tx) => tx
+                    .send(Command::DryRunLock)
+                    .map_err(|_| PlatformError::RequestFailed),
+                Self::Real(tx) => {
+                    let result = MacLocker.request_lock();
+                    let _ = tx.send(Command::Requested(result.is_ok()));
+                    result
+                }
+            }
         }
     }
 
@@ -122,6 +137,7 @@ mod mac {
         camera: Arc<AtomicBool>,
         origin: Instant,
         liveness: bool,
+        dry_run: bool,
         controller: Option<JoinHandle<()>>,
     }
     impl Drop for Armed {
@@ -159,7 +175,8 @@ mod mac {
             // No shield adapter on macOS: an additional face is handled by lock.
             restore_after: None,
             bystander: ms(1000),
-            confirmation: ms(2000),
+            // The OS lock notification can take a moment after the shortcut.
+            confirmation: ms(3000),
             retry_delay: ms(500),
             attempts: 3,
             max_pause: ms(15 * 60_000),
@@ -167,7 +184,12 @@ mod mac {
         }
     }
 
-    pub async fn arm(app: AppHandle, consent: bool, preference: Preference) -> Reply<()> {
+    pub async fn arm(
+        app: AppHandle,
+        consent: bool,
+        preference: Preference,
+        dry_run: bool,
+    ) -> Reply<()> {
         if !consent {
             return Err("Record camera consent before turning on protection.");
         }
@@ -180,6 +202,12 @@ mod mac {
         let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
         // Model checks, the keychain read and the camera prompt can block.
         let (engine, device) = tauri::async_runtime::spawn_blocking(move || {
+            if !dry_run && !macos_session::can_lock() {
+                macos_session::request_lock_access();
+                return Err(
+                    "FaceSentinel needs permission to lock your Mac. Allow it in System Settings › Privacy & Security › Accessibility, then turn on protection again. Or choose dry run.",
+                );
+            }
             let runtime = dir.join(RUNTIME);
             let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
                 .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
@@ -217,7 +245,12 @@ mod mac {
         let origin = Instant::now();
         let (tx, rx) = channel();
         let liveness = engine.has_liveness();
-        let worker = Worker::spawn(origin, settings, DryRun(tx.clone()), Hooks(tx.clone()))
+        let locker = if dry_run {
+            Locker::DryRun(tx.clone())
+        } else {
+            Locker::Real(tx.clone())
+        };
+        let worker = Worker::spawn(origin, settings, locker, Hooks(tx.clone()))
             .map_err(|_| "Release builds require the liveness model. Protection stays off.")?;
         let beats = Beats::default();
         let mut watchdog = Watchdog::new(WATCHDOG, origin.elapsed()).ok_or(BUSY)?;
@@ -226,6 +259,10 @@ mod mac {
         let alarm = tx.clone();
         let supervisor = watchdog
             .spawn(origin, worker.clone(), move || {
+                // The policy thread can no longer be trusted to act: lock directly.
+                if !dry_run {
+                    let _ = MacLocker.request_lock();
+                }
                 let _ = alarm.send(Command::Watchdog);
             })
             .map_err(|_| "Protection could not start.")?;
@@ -255,6 +292,7 @@ mod mac {
             camera,
             origin,
             liveness,
+            dry_run,
             controller: Some(thread),
         });
         drop(slot);
@@ -272,7 +310,19 @@ mod mac {
         crate::save(app, Change::Record(Code::ProtectionOff))
     }
 
-    /// Dry run only: after a simulated lock, act as if the session unlocked.
+    /// Forward an OS session event to the policy. Called on the main thread,
+    /// so it only enqueues.
+    pub fn session(app: &AppHandle, event: SessionEvent) {
+        let state = app.state::<Monitor>();
+        if let Ok(slot) = state.0.lock()
+            && let Some(armed) = slot.as_ref()
+        {
+            let _ = armed.tx.send(Command::Session(event));
+        }
+    }
+
+    /// After a dry-run lock, or if the unlock notification was missed, act as
+    /// if the session unlocked. Verification starts again from the beginning.
     pub fn resume(app: &AppHandle) -> Reply<()> {
         let state = app.state::<Monitor>();
         let slot = state.0.lock().map_err(|_| BUSY)?;
@@ -296,7 +346,7 @@ mod mac {
             state: state_name(status.state),
             reason: status.reason.map(reason_name),
             camera: armed.camera.load(Ordering::Acquire),
-            dry_run: true,
+            dry_run: armed.dry_run,
             liveness: armed.liveness,
             threshold: DEV_ACCEPT,
             last_owner_ms: armed
@@ -342,7 +392,8 @@ mod mac {
             State::Starting => "Protection on · Looking for you",
             State::Verified => "Protection on · Verified",
             State::Uncertain => "Protection on · Not sure it's you",
-            State::LockRequested | State::Locked => "Dry run · Would have locked",
+            State::LockRequested => "Locking",
+            State::Locked => "Locked",
             State::Fault => "Protection fault",
             State::Paused => "Protection paused",
             _ => "Protection on",
@@ -389,12 +440,22 @@ mod mac {
                             .worker
                             .submit(fs_security::policy::Event::SessionLocked);
                     }
+                    Ok(Command::Requested(ok)) => {
+                        let code = if ok {
+                            Code::LockSubmitted
+                        } else {
+                            Code::LockFailed
+                        };
+                        let _ = crate::save(&self.app, Change::Record(code));
+                    }
+                    Ok(Command::Session(event)) => {
+                        let _ = self.worker.session(event);
+                    }
                     Ok(Command::Watchdog) => {
-                        // The policy thread stopped or hung. With a real locker
-                        // this would lock directly; here it is recorded.
+                        // The policy thread stopped or hung. The supervisor
+                        // already requested a real lock unless this is a dry run.
                         self.stop();
                         self.supervisor = None;
-                        let _ = crate::save(&self.app, Change::Record(Code::DryRunLock));
                         let _ = crate::save(&self.app, Change::Record(Code::ProtectionFault));
                         tray(
                             &self.app,
@@ -502,7 +563,7 @@ mod other {
     pub fn armed(_: &AppHandle) -> bool {
         false
     }
-    pub async fn arm(_: AppHandle, _: bool, _: Preference) -> Reply<()> {
+    pub async fn arm(_: AppHandle, _: bool, _: Preference, _: bool) -> Reply<()> {
         Err("Live protection is available on macOS in this build.")
     }
     pub fn disarm(_: &AppHandle) -> Reply<()> {

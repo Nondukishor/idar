@@ -128,3 +128,7 @@ pub mod shield;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::MacVerifier;
+#[cfg(target_os = "macos")]
+pub mod macos_session;
+#[cfg(target_os = "macos")]
+pub use macos_session::MacLocker;

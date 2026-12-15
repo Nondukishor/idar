@@ -305,7 +305,11 @@ const mac = {
 	startup: null,
 	local: { ...base.local, consent: true },
 };
-const live = (state: string, reason: string | null = null) => ({
+const live = (
+	state: string,
+	reason: string | null = null,
+	dryRun = true,
+) => ({
 	...mac,
 	armed: true,
 	cameraActive: state !== "locked",
@@ -313,7 +317,7 @@ const live = (state: string, reason: string | null = null) => ({
 		state,
 		reason,
 		camera: state !== "locked",
-		dryRun: true,
+		dryRun,
 		liveness: false,
 		threshold: 0.363,
 		lastOwnerMs: 800,
@@ -326,8 +330,14 @@ it("turns protection on from the overview on macOS", async () => {
 	await screen.findByText("Protection is off");
 	ipc.mockResolvedValueOnce(null);
 	fireEvent.click(button("Turn on protection"));
+	await screen.findByText(/Your Mac locks when you step away\./);
+	ipc.mockResolvedValueOnce(null);
+	fireEvent.click(screen.getByRole("checkbox", { name: /Dry run/ }));
+	fireEvent.click(button("Turn on protection"));
 	await screen.findByText(/Lock requests are a dry run/);
-	expect(ipc.mock.calls.filter(([cmd]) => cmd === "arm")).toHaveLength(1);
+	expect(
+		ipc.mock.calls.filter(([cmd]) => cmd === "arm").map(([, a]) => a),
+	).toEqual([{ dryRun: false }, { dryRun: true }]);
 });
 
 it("labels development mode and shows live verification", async () => {
@@ -361,4 +371,17 @@ it("explains a dry-run lock and offers resume and turn off", async () => {
 	const calls = ipc.mock.calls.map(([cmd]) => cmd);
 	expect(calls).toContain("resume_monitoring");
 	expect(calls).toContain("disarm");
+});
+
+it("explains a real lock and waits for macOS", async () => {
+	ipc.mockResolvedValue(live("lockRequested", "replacement", false));
+	render(<App />);
+	await screen.findByText("Locking");
+	expect(screen.getByText(/Waiting for macOS to confirm/)).toBeTruthy();
+	expect(screen.getByText(/Real lock/)).toBeTruthy();
+	cleanup();
+	ipc.mockResolvedValue(live("locked", "ownerMissing", false));
+	render(<App />);
+	await screen.findByText("Locked");
+	expect(button("Resume monitoring")).toBeTruthy();
 });
