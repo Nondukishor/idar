@@ -213,7 +213,41 @@ impl Delegate {
     }
 }
 
+// Readers can be dropped while a native capture call is still completing.
+// Count sessions until stopRunning returns, including enrollment and overlap.
+use std::sync::atomic::{AtomicUsize, Ordering};
+static SESSIONS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn camera_active() -> bool {
+    SESSIONS.load(Ordering::Acquire) != 0
+}
+
+struct SessionLease(&'static AtomicUsize);
+impl SessionLease {
+    fn acquire(count: &'static AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(count)
+    }
+}
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[test]
+fn session_activity_survives_overlapping_restarts() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let old = SessionLease::acquire(&COUNT);
+    let new = SessionLease::acquire(&COUNT);
+    drop(old);
+    assert_eq!(COUNT.load(Ordering::Acquire), 1);
+    drop(new);
+    assert_eq!(COUNT.load(Ordering::Acquire), 0);
+}
+
 pub struct Device {
+    _lease: SessionLease,
     session: Retained<AVCaptureSession>,
     output: Retained<AVCaptureVideoDataOutput>,
     _delegate: Retained<Delegate>,
@@ -281,7 +315,12 @@ impl Device {
             session.addOutput(&output);
             session.commitConfiguration();
             session.startRunning();
+            if !session.isRunning() {
+                output.setSampleBufferDelegate_queue(None, None);
+                return Err(CameraError::Unavailable);
+            }
             Ok(Self {
+                _lease: SessionLease::acquire(&SESSIONS),
                 session,
                 output,
                 _delegate: delegate,

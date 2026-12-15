@@ -481,3 +481,57 @@ fn mac_worker_resumes_shield_after_meeting_and_waits_for_live_owner() {
     assert!(!changes.recv_timeout(ms(500)).unwrap());
     assert!(rx.try_recv().is_err());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_sleep_stops_capture_and_wake_restarts_once() {
+    let (worker, rx) = start(false, 10000);
+    for _ in 0..32 {
+        worker.session(SessionEvent::Suspend).unwrap();
+        expect(&rx, Notice::Stop);
+        worker.session(SessionEvent::Suspend).unwrap();
+        worker.submit(Event::CameraFailed).unwrap();
+        worker.session(SessionEvent::Resume).unwrap();
+        expect(&rx, Notice::Start);
+        assert_eq!(worker.status().unwrap().state, State::Starting);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_wake_cannot_substitute_for_unlock_or_confirm_a_request() {
+    let (worker, rx) = start(false, 10000);
+    worker.submit(Event::InferenceFailed).unwrap();
+    expect(&rx, Notice::Request);
+    for event in [
+        SessionEvent::Suspend,
+        SessionEvent::Resume,
+        SessionEvent::Unlocked,
+    ] {
+        worker.session(event).unwrap();
+    }
+    worker.session(SessionEvent::Locked).unwrap();
+    expect(&rx, Notice::Stop);
+    for event in [
+        SessionEvent::Locked,
+        SessionEvent::Resume,
+        SessionEvent::Unlocked,
+    ] {
+        worker.session(event).unwrap();
+    }
+    expect(&rx, Notice::Start);
+    assert_eq!(worker.status().unwrap().state, State::Starting);
+    assert_eq!(
+        worker
+            .history()
+            .iter()
+            .map(|r| r.status.state)
+            .collect::<Vec<_>>(),
+        [
+            State::Starting,
+            State::LockRequested,
+            State::Locked,
+            State::Starting
+        ]
+    );
+}

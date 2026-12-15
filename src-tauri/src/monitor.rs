@@ -33,6 +33,7 @@ pub struct View {
     /// Seconds left while paused.
     pause_seconds: Option<u64>,
 }
+#[cfg(not(target_os = "macos"))]
 impl View {
     pub fn camera(&self) -> bool {
         self.camera
@@ -153,6 +154,7 @@ mod live {
         tx: Sender<Command>,
         worker: Worker,
         beats: Beats,
+        #[cfg(windows)]
         camera: Arc<AtomicBool>,
         origin: Instant,
         liveness: bool,
@@ -393,8 +395,11 @@ mod live {
                 let _ = alarm.send(Command::Watchdog);
             })
             .map_err(|_| "Protection could not start.")?;
+        #[cfg(windows)]
         let camera = Arc::new(AtomicBool::new(false));
         let controller = Controller {
+            #[cfg(target_os = "macos")]
+            dry_run,
             app: app.clone(),
             origin,
             device,
@@ -403,6 +408,7 @@ mod live {
             engine: Arc::new(Mutex::new(engine)),
             worker: worker.clone(),
             beats: beats.clone(),
+            #[cfg(windows)]
             camera: camera.clone(),
             supervisor: Some(supervisor),
             pipeline: None,
@@ -416,6 +422,7 @@ mod live {
             tx,
             worker,
             beats,
+            #[cfg(windows)]
             camera,
             origin,
             liveness,
@@ -637,7 +644,10 @@ mod live {
         Some(View {
             state: state_name(status.state),
             reason: status.reason.map(reason_name),
+            #[cfg(windows)]
             camera: armed.camera.load(Ordering::Acquire),
+            #[cfg(target_os = "macos")]
+            camera: native::camera_active(),
             dry_run: armed.dry_run,
             liveness: armed.liveness,
             #[cfg(windows)]
@@ -685,6 +695,36 @@ mod live {
             Reason::ConfirmationTimeout => "confirmationTimeout",
         }
     }
+    #[cfg(target_os = "macos")]
+    fn mac_tray_text(state: State, dry_run: bool) -> &'static str {
+        if !dry_run {
+            return tray_text(state);
+        }
+        match state {
+            State::Locked | State::LockRequested => "Dry run · Would have locked",
+            State::Shielded => "Dry run · Would hide apps",
+            State::Starting => "Dry run · Looking for you",
+            State::Verified => "Dry run · Verified",
+            State::Uncertain => "Dry run · Not sure it's you",
+            State::Fault => "Dry run · Protection fault",
+            _ => "Dry run",
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn simulated_actions_are_identified_in_the_menu_bar() {
+        for state in [
+            State::Locked,
+            State::LockRequested,
+            State::Shielded,
+            State::Verified,
+        ] {
+            assert!(mac_tray_text(state, true).starts_with("Dry run"));
+            assert_eq!(mac_tray_text(state, false), tray_text(state));
+        }
+    }
+
     fn tray_text(s: State) -> &'static str {
         match s {
             State::Shielded => "Privacy shield active",
@@ -704,6 +744,8 @@ mod live {
     }
 
     struct Controller {
+        #[cfg(target_os = "macos")]
+        dry_run: bool,
         app: AppHandle,
         origin: Instant,
         device: DeviceId,
@@ -712,6 +754,7 @@ mod live {
         engine: Shared,
         worker: Worker,
         beats: Beats,
+        #[cfg(windows)]
         camera: Arc<AtomicBool>,
         supervisor: Option<Supervisor>,
         pipeline: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
@@ -800,12 +843,16 @@ mod live {
             if previous == Some(State::Paused) && state != State::Paused {
                 let _ = crate::save(&self.app, Change::Record(Code::ProtectionResumed));
             }
+            #[cfg(target_os = "macos")]
+            let label = mac_tray_text(state, self.dry_run);
+            #[cfg(windows)]
+            let label = tray_text(state);
             match left {
                 Some(seconds) if status.meeting_until.is_some() => {
                     let time = clock(seconds);
                     crate::Tray::show(
                         &self.app,
-                        &format!("{} · Meeting {time}", tray_text(state)),
+                        &format!("{label} · Meeting {time}"),
                         Some(&format!("Meeting {time}")),
                     );
                 }
@@ -817,7 +864,7 @@ mod live {
                         Some(&left),
                     );
                 }
-                None => crate::Tray::show(&self.app, tray_text(state), None),
+                None => crate::Tray::show(&self.app, label, None),
             }
             if previous != Some(state) {
                 crate::Tray::controls(&self.app, state == State::Verified, state == State::Paused);
@@ -828,6 +875,7 @@ mod live {
                 stop.store(true, Ordering::Release);
                 let _ = thread.join();
             }
+            #[cfg(windows)]
             self.camera.store(false, Ordering::Release);
         }
         fn start(&mut self) {
@@ -851,8 +899,10 @@ mod live {
                 self.beats.clone(),
                 stop.clone(),
             );
+            #[cfg(windows)]
             let camera = self.camera.clone();
             let (max_age, freshness) = (self.max_age, self.freshness);
+            #[cfg(windows)]
             camera.store(true, Ordering::Release);
             let thread = thread::Builder::new()
                 .name("facesentinel-inference".into())
@@ -872,11 +922,13 @@ mod live {
                     } else {
                         let _ = worker.submit(fs_security::policy::Event::InferenceFailed);
                     }
+                    #[cfg(windows)]
                     camera.store(false, Ordering::Release);
                 });
             match thread {
                 Ok(t) => self.pipeline = Some((stop, t)),
                 Err(_) => {
+                    #[cfg(windows)]
                     self.camera.store(false, Ordering::Release);
                     let _ = self
                         .worker

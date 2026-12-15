@@ -131,6 +131,9 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         recognition_profile: &mac::profile().revision,
         #[cfg(target_os = "macos")]
         distribution: mac::DISTRIBUTION,
+        #[cfg(target_os = "macos")]
+        camera_active: fs_camera::native::camera_active(),
+        #[cfg(not(target_os = "macos"))]
         camera_active: live.as_ref().is_some_and(monitor::View::camera),
         armed: monitor::armed(&app),
         monitor: live,

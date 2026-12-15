@@ -324,7 +324,11 @@ impl Policy {
                 self.suspended = true;
                 self.clear();
                 self.status.state = Starting;
-                Effect::None
+                if cfg!(target_os = "macos") {
+                    Effect::StopCapture
+                } else {
+                    Effect::None
+                }
             }
             Event::CameraFailed => self.lock(Reason::CameraFailed),
             Event::InferenceFailed => self.lock(Reason::InferenceFailed),
