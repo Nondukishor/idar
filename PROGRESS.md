@@ -25,3 +25,38 @@ is provisional. Git uses a per-commit local Codex identity because none was conf
 Next in Phase 1, define device selection and a bounded latest-frame queue.
 Test stale, reordered and disconnected streams with synthetic frames before
 consented hardware testing. Verify YuNet provenance and preprocessing before inference.
+
+# Phase 1 — 2026-12-15 — in progress
+
+Added an opt-in Windows capture probe, latest-frame worker, timeout and
+ordering checks, YuNet CPU inference, five landmarks, NMS, artifact verification
+and synthetic parity tooling. See [diagnostics](docs/phase1.md) and
+[ADR 0002](docs/adr/0002-detector.md). The desktop shell is unchanged.
+
+## Verification
+
+- Passed `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace`. Also passed Clippy and tests with all features.
+  Eight Rust tests passed by default. The opt-in parity test passed separately.
+- Passed `npm run lint`, `npm test` (two tests) and `npm run build` including typecheck in frontend.
+- Installed Rust's Windows MSVC target. Native mozjpeg compilation failed during
+  cross-checking. Switched MJPEG decoding to image and passed
+  `cargo check -p fs-face-engine --features native --example camera_probe --target x86_64-pc-windows-msvc`.
+- Fetched YuNet to temporary storage and verified 232589 bytes and SHA-256
+  `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
+  against the pinned Zoo LFS pointer. Inspected all tensor metadata.
+  Ran `scripts/yunet_reference.py` and
+  `cargo test --release -p fs-face-engine --test parity -- --ignored --nocapture`.
+  OpenCV 5.1.0 and ONNX Runtime 1.23.2 agreed on blank, single and four-face
+  synthetic inputs within 0.1 pixel and 0.001 confidence.
+- Apple M4 Pro, macOS 27.2.1, 640x640 synthetic single-face BGR, 50 warm
+  release runs including preprocessing and NMS yielded p50 8.16 ms, p95
+  8.59 ms and p99 8.76 ms. This excludes camera capture.
+
+## Remaining gate
+
+No physical camera or OS locking was activated. Windows linking, hardware
+capture latency, disconnect and permission behavior still need native testing.
+Next run the finite probe on a consenting Windows test system. Expand reference
+coverage to licensed camera-like fixtures before treating detection as validated.
+No hosted CI run, release license clearance, runtime packaging or armed mode.
