@@ -147,7 +147,7 @@ Screens: onboarding/consent, enrollment wizard, dashboard, security settings, pr
 Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_enrollment`, `commit_enrollment`, `get_settings`, `update_settings`, `arm`, `request_pause`, `lock_now`, `list_events`, `delete_events`, `reset_enrollment`. Sensitive commands require backend-enforced fresh OS authorization scoped to operation. Events: `status_changed`, `enrollment_progress`, `security_event`, `camera_health`. Never expose raw embeddings to frontend. Use typed DTOs and rate-limited events.
 
 ## 14. Implementation phases and acceptance gates
-- [ ] **0 — Scaffold:** workspace, Tauri shell, CI, ADRs, model manifest schema, mocks. Gate: clean build and tests; no camera needed.
+- [x] **0 — Scaffold:** workspace, Tauri shell, CI, ADRs, model manifest schema, mocks. Gate: clean build and tests; no camera needed.
 - [ ] **1 — Camera + detection:** device selection, bounded capture, YuNet inference and NMS/landmarks. Gate: reference parity on licensed fixtures; disconnect/stale-frame tests; capture latency measured.
 - [ ] **2 — Recognition + enrollment:** alignment, SFace, similarity, quality gates, secure storage, OS reauth spike. Gate: reference embedding parity, genuine/impostor evaluation, encrypted roundtrip, unauthorized changes rejected. Do not enable real armed mode until OS auth and recovery work.
 - [ ] **3 — Policy + native lock:** deterministic state machine, deadlines, native Windows lock, session notifications. Gate: mocked transition tests plus opt-in manual Windows tests; absence, replacement, disconnect, suspend/resume and lock failure covered. Never lock CI host.
@@ -156,6 +156,46 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **6 — Privacy shield:** multi-face policy, app selection, supported window concealment, timed meeting mode. Gate: additional-face scenarios, restoration and failure fallback tests across monitor layouts.
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
+
+### Status — 2026-12-16
+Legend: [x] gate passed locally · [ ] code landed, gate still open. Details in `PROGRESS.md`.
+
+Phase 0 is the only gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. What is left:
+
+- **Cross-cutting**
+  - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
+  - [ ] Run `cargo deny` / RustSec locally or in CI (local install was denied).
+  - [ ] Wire the live pipeline: camera → detection → recognition → liveness → policy worker, with adaptive cadence and the watchdog fallback, into the shell. Today the desktop never arms a worker.
+- **1 — Camera + detection**
+  - [ ] Windows hardware capture probe: latency, disconnect, permission denial, webcam busy.
+  - [ ] Reference parity on licensed camera-like fixtures (only synthetic inputs so far).
+- **2 — Recognition + enrollment**
+  - [ ] Native Windows verification prompt, DPAPI encrypted roundtrip, ACLs and recovery.
+  - [ ] Consented genuine/impostor evaluation, INT8 vs FP32 comparison, threshold calibration. Minimum-similarity aggregation is still experimental.
+- **3 — Policy + native lock**
+  - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
+  - [ ] User-facing critical alert, tray countdown and durable event log connected to the worker.
+- **4 — Desktop MVP**
+  - [ ] Visual review and native tray interaction (not done by the agent).
+  - [ ] Windows checklist: authorization denials, startup opt-in/reversal, lock confirmation, recovery.
+  - [ ] End-to-end onboarding → armed → lock demo; authenticated armed quit and pause.
+- **5 — Liveness**
+  - [ ] Consented PAD corpus: measured APCER/BPCER/nonresponse by attack type, lighting, virtual camera; held-out calibration; publish limitations.
+  - [ ] MiniFASNet checkpoint licensing review.
+- **6 — Privacy shield**
+  - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
+  - [ ] Authentication and tray expiry of meeting mode on Windows.
+- **7 — Optimization/release**
+  - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration (see ADR/PROGRESS).
+  - [ ] Real model timings, RSS, CPU, battery and false-locks/hour on reference hardware.
+  - [ ] Signing certificate, signed NSIS installer, clean install/update/uninstall on a Windows VM.
+  - [ ] Clear the 9 release-preflight blockers; finalize app identifier (`dev.facesentinel.desktop` is provisional).
+- **8 — Cross-platform** (started early on macOS)
+  - [x] macOS code: Touch ID/password verification, login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
+  - [ ] macOS native lock and session notifications; armed monitoring on macOS.
+  - [ ] macOS liveness (off) and quality-threshold calibration.
+  - [ ] Agent-verified view of the enrollment preview/face box.
+  - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.
 
 ## 15. Test and benchmark matrix
 Unit: normalization, cosine, NMS, alignment, malformed tensors, NaN handling, policy transitions, monotonic deadlines, config migrations, retention.
