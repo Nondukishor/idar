@@ -1,6 +1,6 @@
 //! Shared by the Mac build script and application. No webview overrides.
 use sha2::{Digest, Sha256};
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub schema: u8,

@@ -1,6 +1,7 @@
 """Opt-in offline integration test using deterministic noise, no camera or owner records."""
 import csv
 import io
+import json
 import os
 from pathlib import Path
 import random
@@ -11,6 +12,33 @@ import unittest
 
 @unittest.skipUnless(os.getenv("FS_TEST_PAIRED") == "1", "requires staged models and FP32")
 class PairedInference(unittest.TestCase):
+    def test_reports_in_private_workspace(self):
+        import mac_evaluation as ev
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch.object(ev, "HOME", Path(folder)):
+            ev.workspace()
+            profiles = ev.HOME / "profiles"
+            trials = ev.HOME / "trials"
+            (profiles / "candidate.json").write_bytes((ev.ROOT / "src-tauri/macos-development.json").read_bytes())
+            (profiles / "liveness-bands.txt").write_bytes((ev.ROOT / "models/liveness-bands.txt").read_bytes())
+            (profiles / "protocol.json").write_text(json.dumps({
+                "consent_verified": True, "subjects_separated": True, "camera": "synthetic",
+                "limitations": "noise only", "fp32_accept": 0.363,
+            }))
+            rng = random.Random(2026)
+            for i in range(14):
+                (ev.HOME / "crops" / f"{i:x}.rgb").write_bytes(rng.randbytes(112 * 112 * 3))
+            for split, offset in (("calibration", 0), ("heldout", 7)):
+                gallery = ",".join(f"{i:x}" for i in range(offset, offset + 5))
+                (trials / f"{split}.txt").write_text(
+                    f"{split} o{offset} o{offset} genuine normal front {gallery} {offset+5:x}\n"
+                    f"{split} o{offset} g{offset} impostor bright up {gallery} {offset+6:x}\n")
+                (trials / f"{split}-pad.txt").write_text("genuine normal front 1\nprint bright up 0\n")
+                report = ev.evaluate(split)
+                self.assertEqual(len(report["recognition"]), 8 if offset == 0 else 16)
+                self.assertEqual(len(report["pad"]), 2)
+                self.assertNotIn("o7", json.dumps(report))
+
     def test_noise_and_reuse(self):
         with tempfile.TemporaryDirectory() as folder:
             rng = random.Random(42)

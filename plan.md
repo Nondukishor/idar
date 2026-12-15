@@ -294,6 +294,7 @@ For each release candidate, rebuild from the intended revision and use the gener
 - [x] Add paired INT8/FP32 score reporting with subject separation, lighting, pose and nonresponse. Extend presentation attack reporting with pose. Tested with synthetic inputs.
 - [x] Bind the build to the manifest, bands and staged runtime. Reject altered models or bands, and reject a development profile in distribution mode.
 - [x] Add authenticated migration to SMAppService and a distribution-only data protection Keychain path. Test registration pending, denial, interrupted migration, conflicts, remembered dry runs and visible restore errors with mocks.
+- [x] Run both pinned SFace models on identical aligned inputs offline. Separate calibration from held-out evaluation, bind aggregate evidence to frozen settings and add a signed upgrade checker. [Mac evaluation workflow](docs/mac-evaluation.md). Verified with synthetic inputs only. The local DMG failed strict signature verification.
 - [ ] Collect consented calibration and subject-disjoint held-out trials. Generate paired INT8/FP32 scores, measure FAR, FRR, APCER, BPCER and nonresponse by condition. Publish supported cameras, limitations and a reviewed profile with its evidence digest.
 - [ ] Verify the signed Mac upgrade with real Keychain access and denied prompts, legacy startup preference, pending approval, relaunch, remembered protection and retry. Verify runtime integrity after signing.
 

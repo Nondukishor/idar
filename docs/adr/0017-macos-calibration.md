@@ -21,13 +21,17 @@ and verify the installed bundle. That workflow remains untested.
 
 ## Offline evaluation
 
+The [Mac evaluation workflow](../mac-evaluation.md) includes an opt-in
+aligned-crop evaluator and private report generation. The precomputed
+score interface below remains available for independent comparisons.
+
 Use consented, pseudonymized trials outside the repository. Separate
 calibration and held-out subjects, including every enrolled owner and
 impostor. Select the candidate thresholds and quality settings on calibration
 data only. Freeze them before examining held-out results. Use the same
 aligned samples, preprocessing and trial order for INT8 and FP32. Generate
-both sets of per-template cosine scores independently. The reporter consumes
-scores and does not run FP32 inference or establish consent.
+both sets of per-template cosine scores independently. The default reporter consumes
+scores. Only the optional offline Mac feature runs FP32 inference.
 
 Each whitespace-separated input row contains eight fields in this order.
 

@@ -513,3 +513,19 @@ used in these checks. Other platforms remain deferred.
   Built the Apple Silicon development DMG and verified its checksum.
 - Live camera, lock, login, crash, app hiding and accessibility checks
   remain pending. No owner session was armed or OS settings changed.
+
+## 2026-12-16 — Milestone B offline Mac evaluation
+
+- Added owner-only evaluation directories outside the repository, isolated
+  calibration and held-out runs, and paired INT8/FP32 aligned-crop inference.
+  Both pinned models ran on synthetic noise. The aggregate report excludes
+  identifiers. Distribution checks now compare the frozen profile and
+  require decided recognition and PAD groups in a matching held-out report.
+- Verified 105 Rust tests with all features (4 ignored), 104 with defaults
+  (4 ignored), formatting, Clippy and 5 Python tests. The synthetic runs
+  establish no real accuracy or supported camera claim.
+- The installed app and both local DMGs contained ad-hoc builds. Strict
+  signature verification failed. The account had no valid signing identity.
+  The new upgrade checker rejected the mounted app before launch. No native
+  migration was attempted. A valid signed upgrade and consented trials are
+  still needed. Development settings and warnings remain active.

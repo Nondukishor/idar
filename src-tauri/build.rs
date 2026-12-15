@@ -1,5 +1,7 @@
 #[path = "src/calibration.rs"]
 mod calibration;
+#[path = "src/evidence.rs"]
+mod evidence;
 
 fn mac_profile() {
     use std::{env, fs, path::PathBuf};
@@ -32,11 +34,7 @@ fn mac_profile() {
                 .expect("Missing FS_MAC_EVALUATION")
                 .into(),
         );
-        assert!(
-            !evidence.is_empty()
-                && profile.evaluation_sha256 == Some(calibration::digest(&evidence)),
-            "Evaluation report mismatch"
-        );
+        evidence::verify(&profile, &evidence).expect("Mac evaluation rejected");
         assert_eq!(
             env::var("PROFILE").as_deref(),
             Ok("release"),

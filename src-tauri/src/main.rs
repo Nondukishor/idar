@@ -3,6 +3,8 @@
 mod calibration;
 mod demo;
 mod enroll;
+#[cfg(all(test, target_os = "macos"))]
+mod evidence;
 #[cfg(target_os = "macos")]
 mod mac;
 mod monitor;
