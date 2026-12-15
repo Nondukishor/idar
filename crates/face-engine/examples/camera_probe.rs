@@ -21,6 +21,8 @@ fn main() -> Result<(), String> {
     if args.len() != 4 || args[0] != "--allow-camera" {
         return Err("Use --list or --allow-camera DEVICE_ID ABSOLUTE_RUNTIME_PATH MODEL_PATH for 100 frames".into());
     }
+    // Device IDs are Display types on Windows and plain strings on macOS.
+    #[allow(clippy::cmp_owned)]
     let (id, _) = devices()
         .map_err(|e| format!("{e:?}"))?
         .into_iter()

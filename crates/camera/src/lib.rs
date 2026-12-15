@@ -35,7 +35,10 @@ impl Camera for MockCamera {
 
 mod stream;
 pub use stream::*;
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_os = "macos")))]
+pub mod native;
+#[cfg(all(feature = "native", target_os = "macos"))]
+#[path = "native_mac.rs"]
 pub mod native;
 
 impl Frame {

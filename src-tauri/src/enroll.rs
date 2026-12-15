@@ -219,7 +219,20 @@ mod mac {
             {
                 Ok(f) => f,
                 Err(CameraError::Stale | CameraError::OutOfOrder) => continue,
-                Err(_) => return fail("The camera stopped responding."),
+                Err(CameraError::Timeout) => {
+                    return fail(
+                        "The camera sent no frames for several seconds. Close other apps using the camera and try again.",
+                    );
+                }
+                Err(CameraError::InvalidFrame) => {
+                    return fail("The camera delivered frames in an unexpected format.");
+                }
+                Err(CameraError::PermissionDenied) => {
+                    return fail(
+                        "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera.",
+                    );
+                }
+                Err(_) => return fail("The camera disconnected or is in use by another app."),
             };
             // Space samples out so natural movement adds variation.
             if last_accepted.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {

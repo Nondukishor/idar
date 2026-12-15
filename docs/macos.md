@@ -14,7 +14,11 @@ not implemented there. This build adds:
   `dev.facesentinel.desktop`, account `face-templates`). The item is marked
   not to synchronize. Starting, saving and deleting an enrollment each
   require verification. A status check reads attributes only, never the secret.
-- **Camera.** AVFoundation through nokhwa, 640×480 packed 4:2:2. The app
+- **Camera.** Direct AVFoundation capture (`fs-camera/src/native_mac.rs`).
+  The video output is asked for 640×480 BGRA. Rows are copied by stride
+  into packed RGB, and only the latest frame is kept. nokhwa's macOS
+  backend was dropped: it copied padded buffers as if packed and labeled
+  4:2:0 formats as YUYV, so every frame failed validation. The app
   asks for camera access on first use. `src-tauri/Info.plist` provides the
   usage text. The camera runs only during capture and stops before saving.
 

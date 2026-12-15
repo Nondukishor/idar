@@ -283,3 +283,14 @@ keychain write was performed by the agent. The owner needs to run the
 flow in docs/macos.md. AVFoundation frame conversion through nokhwa is
 unverified on real hardware. Liveness is off and quality values are
 uncalibrated.
+
+## Camera fix — 2026-12-16
+
+The owner's first enrollment ended with "The camera stopped responding."
+nokhwa 0.10's AVFoundation backend copies whole padded pixel buffers,
+maps 4:2:0 formats to YUYV and reads with no timeout. Replaced it on
+macOS with direct AVFoundation capture: 640×480 BGRA output, stride-aware
+copy, a 3 second frame timeout and specific error messages. Windows still
+uses nokhwa with Media Foundation. Workspace tests (60 passed, 3 ignored),
+both Clippy targets, 10 UI tests and the debug app build passed. Live
+capture on the owner's Mac has not been rerun yet.
