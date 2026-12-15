@@ -5,9 +5,9 @@ edition.workspace=true
 publish.workspace=true
 
 [dependencies]
+fs-platform = { path = "../platform" }
 fs-camera = { path = "../camera" }
 fs-security = { path = "../security" }
 [dev-dependencies]
 fs-storage = { path = "../storage" }
 fs-face-engine = { path = "../face-engine" }
-fs-platform = { path = "../platform" }

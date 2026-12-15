@@ -13,3 +13,11 @@ pub trait Monitor {
     fn status(&self) -> fs_security::State;
     fn observe(&mut self, frame: &fs_camera::Frame) -> fs_security::Observation;
 }
+
+mod worker;
+pub use worker::*;
+impl Clock for std::time::Instant {
+    fn now(&self) -> Duration {
+        self.elapsed()
+    }
+}

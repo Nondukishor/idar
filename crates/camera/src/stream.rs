@@ -50,7 +50,14 @@ impl Producer {
 pub fn spawn_capture<C: Camera + 'static>(
     open: impl FnOnce(Instant) -> Result<C, CameraError> + Send + 'static,
 ) -> Result<Stream, CameraError> {
-    let origin = Instant::now();
+    spawn_capture_at(Instant::now(), open)
+}
+
+/// Keep timestamps comparable across session unlocks and capture restarts.
+pub fn spawn_capture_at<C: Camera + 'static>(
+    origin: Instant,
+    open: impl FnOnce(Instant) -> Result<C, CameraError> + Send + 'static,
+) -> Result<Stream, CameraError> {
     let (tx, rx) = channel(origin);
     thread::Builder::new()
         .name("capture".into())

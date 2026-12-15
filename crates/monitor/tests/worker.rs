@@ -1,0 +1,127 @@
+use fs_monitor::{CaptureUnavailable, Lifecycle, Worker, WorkerError};
+use fs_platform::{PlatformError, ScreenLocker, SessionEvent};
+use fs_security::{
+    State,
+    policy::{Event, Profile, Reason, Settings, Status},
+};
+use std::{
+    sync::mpsc::{Receiver, Sender, channel},
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, PartialEq)]
+enum Notice {
+    Start,
+    Stop,
+    Request,
+    Fault(Option<Reason>),
+}
+struct Hooks {
+    notices: Sender<Notice>,
+    fail: bool,
+}
+impl Lifecycle for Hooks {
+    fn restart_capture(&mut self) -> Result<(), CaptureUnavailable> {
+        self.notices.send(Notice::Start).unwrap();
+        if self.fail {
+            Err(CaptureUnavailable)
+        } else {
+            Ok(())
+        }
+    }
+    fn stop_capture(&mut self) {
+        self.notices.send(Notice::Stop).unwrap()
+    }
+    fn critical_fault(&mut self, status: Status) {
+        self.notices
+            .send(Notice::Fault(status.last_failure))
+            .unwrap()
+    }
+}
+impl ScreenLocker for Hooks {
+    fn request_lock(&mut self) -> Result<(), PlatformError> {
+        self.notices.send(Notice::Request).unwrap();
+        if self.fail {
+            Err(PlatformError::RequestFailed)
+        } else {
+            Ok(())
+        }
+    }
+}
+fn start(fail: bool, startup: u64) -> (Worker, Receiver<Notice>) {
+    let ms = Duration::from_millis;
+    let settings = Settings {
+        profile: Profile::Strict,
+        startup: ms(startup),
+        freshness: ms(200),
+        bystander: ms(100),
+        confirmation: ms(startup),
+        retry_delay: ms(10),
+        attempts: 2,
+        max_pause: ms(500),
+    };
+    let (tx, rx) = channel();
+    let worker = Worker::spawn(
+        Instant::now(),
+        settings,
+        Hooks {
+            notices: tx.clone(),
+            fail,
+        },
+        Hooks { notices: tx, fail },
+    )
+    .unwrap();
+    expect(&rx, Notice::Start);
+    (worker, rx)
+}
+fn expect(rx: &Receiver<Notice>, notice: Notice) {
+    assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), notice)
+}
+
+#[test]
+fn thread_wakes_without_input_and_raises_fault() {
+    let (worker, rx) = start(false, 20);
+    expect(&rx, Notice::Request);
+    expect(&rx, Notice::Request);
+    expect(&rx, Notice::Fault(Some(Reason::ConfirmationTimeout)));
+    let log = worker.history();
+    let status = log.last().unwrap().status;
+    assert_eq!(status.state, State::Fault);
+    assert_eq!(status.reason, Some(Reason::StartupExpired));
+    assert_eq!(status.attempts, 2);
+    assert!(rx.try_recv().is_err());
+}
+#[test]
+fn restart_failure_triggers_immediate_request_and_bounded_retry() {
+    let (worker, rx) = start(true, 10000);
+    expect(&rx, Notice::Request);
+    expect(&rx, Notice::Request);
+    expect(&rx, Notice::Fault(Some(Reason::RequestRejected)));
+    assert_eq!(
+        worker.history().last().unwrap().status.reason,
+        Some(Reason::CameraFailed)
+    );
+}
+#[test]
+fn only_session_confirmation_stops_capture() {
+    let (worker, rx) = start(false, 10000);
+    assert_eq!(
+        worker.submit(Event::AuthorizedPause(Duration::from_millis(50))),
+        Err(WorkerError::Unauthorized)
+    );
+    worker.submit(Event::CameraFailed).unwrap();
+    worker.submit(Event::InferenceFailed).unwrap();
+    expect(&rx, Notice::Request);
+    assert_eq!(
+        worker.history().last().unwrap().status.state,
+        State::LockRequested
+    );
+    worker.session(SessionEvent::Locked).unwrap();
+    expect(&rx, Notice::Stop);
+    worker.session(SessionEvent::Unlocked).unwrap();
+    expect(&rx, Notice::Start);
+    assert_eq!(
+        worker.history().last().unwrap().status.state,
+        State::Starting
+    );
+}
