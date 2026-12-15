@@ -28,6 +28,7 @@ pub enum Operation {
     SaveEnrollment,
     DeleteEnrollment,
     DisableProtection,
+    Pause(std::time::Duration),
 }
 
 /// Use the interactive application's live HWND from the UI thread.
@@ -51,11 +52,16 @@ impl WindowsVerifier {
             core::{HSTRING, factory},
         };
         use windows_future::IAsyncOperation;
+        let pause;
         let prompt = match operation {
             Operation::BeginEnrollment => "Start FaceSentinel enrollment",
             Operation::SaveEnrollment => "Save or replace your FaceSentinel enrollment",
             Operation::DeleteEnrollment => "Delete your FaceSentinel enrollment",
             Operation::DisableProtection => "Disable FaceSentinel protection",
+            Operation::Pause(duration) => {
+                pause = format!("Pause FaceSentinel protection for {duration:?}");
+                &pause
+            }
         };
         let verifier: IUserConsentVerifierInterop =
             factory::<UserConsentVerifier, _>().map_err(|_| PlatformError::Unsupported)?;
@@ -69,3 +75,15 @@ impl WindowsVerifier {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SessionEvent {
+    Locked,
+    Unlocked,
+    Suspend,
+    Resume,
+}
+#[cfg(windows)]
+mod session;
+#[cfg(windows)]
+pub use session::{SessionRegistration, WindowsLocker};
