@@ -74,7 +74,6 @@ aside {
 	letter-spacing: -0.7px;
 	font-size: 19px;
 }
-.brand span,
 .glyph {
 	width: 36px;
 	height: 36px;
@@ -84,16 +83,6 @@ aside {
 	display: grid;
 	place-items: center;
 	flex: none;
-}
-.brand span {
-	background: #0c7368;
-	color: white;
-	border-radius: 12px;
-}
-:where(.brand) svg {
-	width: 22px;
-	height: 22px;
-	stroke-width: 2.3;
 }
 nav {
 	margin-top: 19px;

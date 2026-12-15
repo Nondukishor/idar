@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>FaceSentinel</title>
+  <defs>
+    <linearGradient id="edge" x2=".3" y2="1">
+      <stop stop-color="#527c86"/><stop offset=".45" stop-color="#123643"/><stop offset="1" stop-color="#040f1b"/>
+    </linearGradient>
+    <radialGradient id="tile" cx=".34" cy="0" r="1.06">
+      <stop stop-color="#1c5260"/><stop offset=".58" stop-color="#0d2a39"/><stop offset="1" stop-color="#061421"/>
+    </radialGradient>
+    <linearGradient id="mint" x1=".23" y1="0" x2=".72" y2="1">
+      <stop stop-color="#cbfff1"/><stop offset=".32" stop-color="#62efcd"/><stop offset=".78" stop-color="#1ac4ae"/><stop offset="1" stop-color="#04a79e"/>
+    </linearGradient>
+    <linearGradient id="visor" x2="0" y2="1">
+      <stop stop-color="#051525"/><stop offset="1" stop-color="#0f3945"/>
+    </linearGradient>
+    <path id="shield" d="M481 216Q512 201 543 216C631 259 688 274 748 290Q785 300 785 338V465C785 629 699 740 540 817Q512 831 484 817C325 740 239 629 239 465V338Q239 300 276 290C336 274 393 259 481 216Z"/>
+    <path id="mask" d="M326 467C326 383 403 363 512 363S698 383 698 467C698 544 656 580 590 567Q512 550 434 567C368 580 326 544 326 467Z"/>
+  </defs>
+  <rect x="94" y="94" width="836" height="836" rx="190" fill="url(#edge)"/>
+  <rect x="100" y="100" width="824" height="818" rx="185" fill="url(#tile)"/>
+  <use href="#shield" y="17" fill="#041622"/>
+  <use href="#shield" y="9" fill="#007c79"/>
+  <use href="#shield" fill="url(#mint)"/>
+  <path d="M512 209Q526 208 543 216C631 259 688 274 748 290Q785 300 785 338V465C785 629 699 740 540 817Q526 824 512 824Z" fill="#008c89" opacity=".14"/>
+  <use href="#mask" y="6" fill="#d8fff4" opacity=".52"/>
+  <use href="#mask" fill="url(#visor)"/>
+  <g fill="#b4ffed">
+    <rect x="413" y="416" width="53" height="97" rx="26.5"/>
+    <rect x="558" y="416" width="53" height="97" rx="26.5"/>
+  </g>
+</svg>

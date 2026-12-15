@@ -13,6 +13,13 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{WindowsShield, running_apps};
 
+#[cfg(any(target_os = "macos", test))]
+mod hide;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{MacShield, running_apps};
+
 #[cfg(any(windows, test))]
 mod layout {
     use super::PlatformError;

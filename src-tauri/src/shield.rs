@@ -18,7 +18,7 @@ impl Meeting {
 }
 #[tauri::command]
 pub async fn list_shield_apps() -> Reply<Vec<String>> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         tauri::async_runtime::spawn_blocking(fs_platform::shield::running_apps)
             .await
@@ -26,8 +26,8 @@ pub async fn list_shield_apps() -> Reply<Vec<String>> {
             .and_then(Result::ok)
             .ok_or("Cannot list supported windows.")
     }
-    #[cfg(not(windows))]
-    Err("App selection requires Windows.")
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("App selection requires Windows or macOS.")
 }
 #[tauri::command]
 pub async fn set_shield(window: WebviewWindow, prefs: ShieldPrefs, consent: bool) -> Reply<()> {

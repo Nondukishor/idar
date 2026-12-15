@@ -18,7 +18,10 @@ export function ShieldSettings({
 	const [restoreMs, restore] = useState(saved.restoreMs);
 	const [minutes, duration] = useState(15);
 	const active = status.meetingSeconds > 0;
-	const locked = busy || !status.windows || active;
+	// Windows covers app windows; macOS hides whole apps. Meeting
+	// simulation stays Windows-only.
+	const selectable = status.windows || status.platform === "macos";
+	const locked = busy || !selectable || active;
 	const strict = status.local.profile === "strict";
 	return (
 		<>
@@ -45,16 +48,16 @@ export function ShieldSettings({
 								list(paths);
 								return paths.length
 									? "Choose up to 16 apps."
-									: "No supported windows found.";
+									: "No supported apps found.";
 							})
 						}
 					>
 						List open apps
 					</button>
 					<span>
-						{status.windows
+						{selectable
 							? `${apps.length} selected`
-							: "App selection requires Windows."}
+							: "App selection requires Windows or macOS."}
 					</span>
 				</div>
 				<div className="app-list">
@@ -116,8 +119,9 @@ export function ShieldSettings({
 							disabled={locked}
 							onChange={(e) => agree(e.target.checked)}
 						/>
-						I agree to store these executable paths locally and allow covers
-						over their windows.
+						{status.windows
+							? "I agree to store these executable paths locally and allow covers over their windows."
+							: "I agree to store these app paths locally and allow FaceSentinel to hide these apps."}
 					</label>
 				)}
 				<div className="actions">

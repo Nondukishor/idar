@@ -289,9 +289,7 @@ export function App() {
 		<div className="shell">
 			<aside className={menu ? "open" : ""}>
 				<div className="brand">
-					<span>
-						<Shield />
-					</span>
+					<img src="/facesentinel.svg" width="44" height="44" alt="" />
 					FaceSentinel
 				</div>
 				<nav aria-label="Main">

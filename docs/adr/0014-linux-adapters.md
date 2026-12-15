@@ -43,5 +43,5 @@ changes) lives in `linux_support.rs` and is unit-tested on every host.
 - V4L2 capture: enabling nokhwa's `input-v4l` needs Linux kernel headers to
   build its bindings, so it cannot be checked from macOS.
 - App wiring in `src-tauri` (vault, lock, observe, autostart), which builds
-  only on Linux (WebKitGTK), and a deb/rpm package that installs the polkit
-  action.
+  only on Linux (WebKitGTK). The deb and rpm bundles now install the polkit
+  action (`src-tauri/tauri.linux.conf.json`); no package has been built.

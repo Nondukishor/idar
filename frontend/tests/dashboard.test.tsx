@@ -186,6 +186,17 @@ it("requires separate consent before saving executable paths", async () => {
 		consent: true,
 	});
 });
+it("lets macOS choose apps to hide but keeps meetings Windows-only", async () => {
+	ipc.mockResolvedValue({ ...base, windows: false, platform: "macos" });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	expect(button("Verify and start meeting").disabled).toBe(true);
+	ipc.mockResolvedValueOnce(["/Applications/Mail.app"]);
+	fireEvent.click(button("List open apps"));
+	fireEvent.click(await screen.findByLabelText("/Applications/Mail.app"));
+	screen.getByLabelText(/allow FaceSentinel to hide these apps/);
+});
 it("allows early termination of a meeting", async () => {
 	ipc.mockResolvedValueOnce({ ...base, meetingSeconds: 90 });
 	render(<App />);

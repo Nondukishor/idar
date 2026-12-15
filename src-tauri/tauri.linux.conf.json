@@ -1,0 +1,20 @@
+{
+	"bundle": {
+		"targets": [
+			"deb",
+			"rpm"
+		],
+		"linux": {
+			"deb": {
+				"files": {
+					"/usr/share/polkit-1/actions/dev.facesentinel.desktop.policy": "../packaging/linux/dev.facesentinel.desktop.policy"
+				}
+			},
+			"rpm": {
+				"files": {
+					"/usr/share/polkit-1/actions/dev.facesentinel.desktop.policy": "../packaging/linux/dev.facesentinel.desktop.policy"
+				}
+			}
+		}
+	}
+}

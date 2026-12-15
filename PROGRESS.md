@@ -417,3 +417,26 @@ XML passes `xmllint`.
 Not done: nothing ran on Linux. V4L2 capture was tried and reverted:
 nokhwa's V4L2 bindings need Linux kernel headers to build. The app
 (`src-tauri`) is not wired for Linux yet; it builds only on Linux.
+
+## macOS privacy shield and Linux packaging — 2026-12-16
+
+Added `MacShield` ([ADR 0015](docs/adr/0015-macos-shield.md)): hides the
+selected apps, restores only those it hid and still hidden, and reports a
+failure (which locks) if a selected app is visible during a cover.
+Settings now lists and saves macOS apps; meeting simulation stays
+Windows-only. The shield is still not connected to live protection on
+either platform.
+
+The deb and rpm bundles now install the polkit action through
+`src-tauri/tauri.linux.conf.json`; keys checked against the Tauri config
+schema. No Linux package was built.
+
+Checks on Apple Silicon macOS: formatting, Clippy (default and locked
+all-features), Windows and Linux cross-target Clippy, 83 Rust tests
+(4 new for the hide rules; 4 ignored, including a new read-only test
+that listed this Mac's running apps and passed), frontend lint,
+typecheck and 21 UI tests (1 new).
+
+Not done by the agent: hiding a real app, the app icon (a design
+decision; no SVG renderer here), and every item that needs Windows or
+Linux hardware, consented data, credentials or a remote.

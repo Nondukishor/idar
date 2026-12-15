@@ -469,12 +469,13 @@ fn main() {
                 pause,
                 resume,
             });
-            let icon = app
-                .default_window_icon()
-                .ok_or("Missing tray icon")?
-                .clone();
+            #[cfg(target_os = "macos")]
+            let icon = tauri::include_image!("icons/tray.png");
+            #[cfg(not(target_os = "macos"))]
+            let icon = tauri::include_image!("icons/32x32.png");
             TrayIconBuilder::with_id("main")
                 .icon(icon)
+                .icon_as_template(cfg!(target_os = "macos"))
                 .tooltip("FaceSentinel · Protection off")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {
