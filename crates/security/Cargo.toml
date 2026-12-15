@@ -7,3 +7,9 @@ publish.workspace=true
 [dependencies]
 fs-face-engine = { path = "../face-engine" }
 fs-camera = { path = "../camera" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sha2 = { version = "0.10", optional = true }
+
+[features]
+offline-evaluation = ["fs-face-engine/offline-evaluation", "dep:sha2"]

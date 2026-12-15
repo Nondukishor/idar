@@ -12,6 +12,7 @@ zeroize = "=1.9.2"
 serde_json = "1"
 
 [features]
+offline-evaluation = []
 native = ["fs-camera/native"]
 
 [[example]]

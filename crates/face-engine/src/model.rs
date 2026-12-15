@@ -33,6 +33,13 @@ pub(crate) fn load(
         .and_then(|f| f.take(max + 1).read_to_end(&mut bytes))
         .map_err(|_| InvalidModel)?;
     verify(&bytes, id, version)?;
+    session(runtime, &bytes)
+}
+
+pub(crate) fn session(runtime: &Path, bytes: &[u8]) -> Result<Session, EngineError> {
+    if !runtime.is_absolute() {
+        return Err(MalformedInput);
+    }
     static ENV: std::sync::Mutex<Option<(std::path::PathBuf, ort::environment::Environment)>> =
         std::sync::Mutex::new(None);
     let mut shared = ENV.lock().map_err(|_| Unavailable)?;
@@ -51,7 +58,7 @@ pub(crate) fn load(
         .map_err(|_| Unavailable)?
         .with_intra_threads(2)
         .map_err(|_| Unavailable)?
-        .commit_from_memory(&bytes)
+        .commit_from_memory(bytes)
         .map_err(|_| InvalidModel)?;
     Ok(session)
 }

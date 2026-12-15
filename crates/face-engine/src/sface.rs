@@ -92,10 +92,30 @@ pub fn align(frame: &Frame, face: &Face) -> Result<FaceCrop, EngineError> {
     }))
 }
 
-pub struct SFace(Session);
+pub struct SFace(Session, &'static str);
 impl SFace {
     pub fn load(runtime: &Path, model: &Path) -> Result<Self, EngineError> {
-        super::model::load(runtime, model, "sface-int8", "2021dec", 9896933).map(Self)
+        super::model::load(runtime, model, "sface-int8", "2021dec", 9896933)
+            .map(|session| Self(session, VERSION))
+    }
+
+    /// Offline comparator only, pinned to the same OpenCV Zoo revision as INT8.
+    #[cfg(all(target_os = "macos", feature = "offline-evaluation"))]
+    pub fn load_reference(runtime: &Path, model: &Path) -> Result<Self, EngineError> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        const SIZE: u64 = 38_696_353;
+        let mut bytes = Vec::new();
+        std::fs::File::open(model)
+            .and_then(|f| f.take(SIZE + 1).read_to_end(&mut bytes))
+            .map_err(|_| InvalidModel)?;
+        if bytes.len() != SIZE as usize
+            || format!("{:x}", Sha256::digest(&bytes))
+                != "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+        {
+            return Err(InvalidModel);
+        }
+        super::model::session(runtime, &bytes).map(|session| Self(session, "sface-2021dec-fp32"))
     }
 }
 impl FaceRecognizer for SFace {
@@ -122,10 +142,7 @@ impl FaceRecognizer for SFace {
         if shape[..] != [1, 128] {
             return Err(InvalidOutput);
         }
-        Embedding::new(
-            VERSION.into(),
-            values.try_into().map_err(|_| InvalidOutput)?,
-        )
+        Embedding::new(self.1.into(), values.try_into().map_err(|_| InvalidOutput)?)
     }
 }
 

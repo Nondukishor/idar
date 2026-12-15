@@ -1,4 +1,7 @@
 //! Aggregate paired per-template cosine scores without emitting identifiers.
+#[cfg(all(target_os = "macos", feature = "offline-evaluation"))]
+#[path = "recognition/paired.rs"]
+mod paired;
 use fs_security::{MAX_SAMPLES, MIN_SAMPLES};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -45,6 +48,19 @@ fn best(s: &str) -> Option<(Option<f32>, usize)> {
 }
 type Groups = BTreeMap<(String, String, String, String), [Counts; 2]>;
 fn read(input: impl BufRead, thresholds: [f32; 2]) -> Result<Groups, String> {
+    evaluate(input, thresholds, false, |fields| {
+        let (a, n) = best(fields[6])?;
+        let (b, m) = best(fields[7])?;
+        (n == 0 || m == 0 || n == m).then_some([a, b])
+    })
+}
+
+fn evaluate(
+    input: impl BufRead,
+    thresholds: [f32; 2],
+    calibration_only: bool,
+    mut scores: impl FnMut(&[&str]) -> Option<[Option<f32>; 2]>,
+) -> Result<Groups, String> {
     let mut subjects = HashMap::<String, String>::new();
     let mut groups = Groups::new();
     let mut seen = [[false; 2]; 2];
@@ -52,10 +68,11 @@ fn read(input: impl BufRead, thresholds: [f32; 2]) -> Result<Groups, String> {
         let line = line.map_err(|_| "Cannot read trial")?;
         let invalid = || format!("Invalid paired trial on line {}", i + 1);
         let fields: Vec<_> = line.split_ascii_whitespace().collect();
-        let &[split, owner, probe, kind, light, pose, int8, fp32] = fields.as_slice() else {
+        let &[split, owner, probe, kind, light, pose, _, _] = fields.as_slice() else {
             return Err(invalid());
         };
-        if !matches!(split, "calibration" | "heldout")
+        if (calibration_only && split != "calibration")
+            || !matches!(split, "calibration" | "heldout")
             || !matches!(kind, "genuine" | "impostor")
             || (owner == probe) != (kind == "genuine")
             || !matches!(light, "normal" | "bright" | "dim" | "backlit")
@@ -68,11 +85,7 @@ fn read(input: impl BufRead, thresholds: [f32; 2]) -> Result<Groups, String> {
                 return Err(format!("Subject overlaps splits on line {}", i + 1));
             }
         }
-        let (a, n) = best(int8).ok_or_else(invalid)?;
-        let (b, m) = best(fp32).ok_or_else(invalid)?;
-        if n != 0 && m != 0 && n != m {
-            return Err(invalid());
-        }
+        let [a, b] = scores(&fields).ok_or_else(invalid)?;
         seen[usize::from(split == "heldout")][usize::from(kind == "genuine")] = true;
         for (lighting, angle) in [(light, pose), ("all", "all")] {
             let totals = groups
@@ -83,23 +96,36 @@ fn read(input: impl BufRead, thresholds: [f32; 2]) -> Result<Groups, String> {
             }
         }
     }
-    if seen != [[true; 2]; 2] {
-        return Err("Both splits need genuine and impostor trials".into());
+    if seen[0] != [true; 2] || (!calibration_only && seen[1] != [true; 2]) {
+        return Err("Each requested split needs genuine and impostor trials".into());
     }
     Ok(groups)
 }
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [a, b] = args.as_slice() else {
+    let [a, b, extra @ ..] = args.as_slice() else {
         return Err("Usage: recognition_report INT8_ACCEPT FP32_ACCEPT < paired.txt".into());
     };
-    let groups = read(
-        io::stdin().lock(),
-        [
-            number(a).ok_or("Invalid INT8 threshold")?,
-            number(b).ok_or("Invalid FP32 threshold")?,
-        ],
-    )?;
+    let thresholds = [
+        number(a).ok_or("Invalid INT8 threshold")?,
+        number(b).ok_or("Invalid FP32 threshold")?,
+    ];
+    let groups = match extra {
+        [] => read(io::stdin().lock(), thresholds)?,
+        #[cfg(all(target_os = "macos", feature = "offline-evaluation"))]
+        [flag, models, reference, crops]
+            if matches!(flag.as_str(), "--aligned" | "--calibration-aligned") =>
+        {
+            let mut engine = paired::Engine::load(models, reference, crops)?;
+            evaluate(
+                io::stdin().lock(),
+                thresholds,
+                flag == "--calibration-aligned",
+                |fields| engine.scores(fields),
+            )?
+        }
+        _ => return Err("Unexpected options or offline-evaluation feature missing".into()),
+    };
     println!(
         "split,kind,lighting,pose,model,total,missing,metric,decided_error,nonresponse,fail_closed_error"
     );
@@ -134,6 +160,18 @@ mod tests {
 calibration a b impostor dim right 0,0,0,0,0 0,0,0,0,0
 heldout c c genuine normal front unavailable 0,0,0,0,0.2
 heldout c d impostor backlit left 0,0.8,0,0,0 0,0,0,0,0";
+    #[test]
+    fn calibration_mode_rejects_heldout_rows_before_scoring() {
+        let mut count = 0;
+        let result = evaluate(FIXTURE.as_bytes(), [0.5; 2], true, |_| {
+            count += 1;
+            Some([None; 2])
+        });
+        assert!(result.is_err());
+        assert_eq!(count, 2);
+        let calibration = FIXTURE.split("heldout").next().unwrap();
+        assert!(evaluate(calibration.as_bytes(), [0.5; 2], true, |_| Some([None; 2])).is_ok());
+    }
     #[test]
     fn paired_scores_and_nonresponse() {
         let data = read(FIXTURE.as_bytes(), [0.8, 0.8]).unwrap();
