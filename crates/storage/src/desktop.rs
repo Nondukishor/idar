@@ -1,0 +1,220 @@
+//! Settings and non-biometric event codes only. No persistent armed flag.
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Profile {
+    Strict,
+    #[default]
+    Balanced,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Code {
+    Opened,
+    ConsentGranted,
+    ConsentRevoked,
+    ProfileChanged,
+    StartupEnabled,
+    StartupDisabled,
+    Simulation,
+    LockSubmitted,
+    LockFailed,
+    RetentionChanged,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    pub at: u64,
+    pub code: Code,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Snapshot {
+    version: u8,
+    pub consent: bool,
+    pub profile: Profile,
+    pub retention_days: u16,
+    pub events: Vec<Entry>,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            consent: false,
+            profile: Profile::default(),
+            retention_days: 30,
+            events: Vec::new(),
+        }
+    }
+}
+
+pub enum Change {
+    Consent(bool),
+    Profile(Profile),
+    Retention(u16),
+    Clear,
+    Record(Code),
+}
+const LIMIT: usize = 256;
+impl Snapshot {
+    fn prune(&mut self, now: u64) {
+        let oldest = now.saturating_sub(self.retention_days as u64 * 86400);
+        self.events.retain(|e| e.at > oldest);
+        self.events.truncate(LIMIT);
+    }
+    fn apply(&mut self, change: Change, now: u64) -> io::Result<()> {
+        let code = match change {
+            Change::Consent(value) => {
+                self.consent = value;
+                if value {
+                    Code::ConsentGranted
+                } else {
+                    Code::ConsentRevoked
+                }
+            }
+            Change::Profile(profile) => {
+                self.profile = profile;
+                Code::ProfileChanged
+            }
+            Change::Retention(days) if (1..=365).contains(&days) => {
+                self.retention_days = days;
+                Code::RetentionChanged
+            }
+            Change::Retention(_) => return Err(io::ErrorKind::InvalidInput.into()),
+            Change::Clear => {
+                self.events.clear();
+                return Ok(());
+            }
+            Change::Record(code) => code,
+        };
+        self.events.insert(0, Entry { at: now, code });
+        self.prune(now);
+        Ok(())
+    }
+}
+
+pub struct DesktopStore {
+    dir: PathBuf,
+    data: Snapshot,
+}
+fn now() -> io::Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(io::Error::other)
+}
+fn write(dir: &Path, name: &str, data: &impl Serialize) -> io::Result<PathBuf> {
+    let mut tmp = NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(&mut tmp, data)?;
+    tmp.as_file().sync_all()?;
+    let dest = dir.join(name);
+    tmp.persist(&dest).map_err(|e| e.error)?;
+    Ok(dest)
+}
+const FILE: &str = "desktop.json";
+impl DesktopStore {
+    pub fn open(dir: PathBuf) -> io::Result<Self> {
+        std::fs::create_dir_all(&dir)?;
+        let data: Snapshot = match File::open(dir.join(FILE)) {
+            Ok(file) => {
+                if file.metadata()?.len() > 65536 {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                serde_json::from_reader(file.take(65537))?
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Snapshot::default(),
+            Err(e) => return Err(e),
+        };
+        if data.version != 1
+            || !(1..=365).contains(&data.retention_days)
+            || data.events.len() > LIMIT
+            || data.events.iter().any(|e| e.at > 253_402_300_799)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut store = Self { dir, data };
+        store.update(Change::Record(Code::Opened))?;
+        Ok(store)
+    }
+    pub fn snapshot(&mut self) -> io::Result<Snapshot> {
+        let mut next = self.data.clone();
+        next.prune(now()?);
+        if next.events.len() != self.data.events.len() {
+            self.commit(next)?
+        }
+        Ok(self.data.clone())
+    }
+    fn commit(&mut self, next: Snapshot) -> io::Result<()> {
+        write(&self.dir, FILE, &next)?;
+        self.data = next;
+        Ok(())
+    }
+    pub fn update(&mut self, change: Change) -> io::Result<()> {
+        let mut next = self.data.clone();
+        next.apply(change, now()?)?;
+        self.commit(next)
+    }
+    pub fn export(&mut self) -> io::Result<PathBuf> {
+        let entries = self.snapshot()?.events;
+        write(&self.dir, "activity-export.json", &entries)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retention_and_capacity() {
+        let mut s = Snapshot::default();
+        for i in 1..300 {
+            s.apply(Change::Record(Code::Opened), i).unwrap()
+        }
+        assert_eq!(s.events.len(), LIMIT);
+        assert_eq!(s.events[0].at, 299);
+        s.apply(Change::Retention(1), 86699).unwrap();
+        assert_eq!(s.events.len(), 1);
+        assert!(s.apply(Change::Retention(0), 87000).is_err());
+    }
+    #[test]
+    fn roundtrip_export_and_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || DesktopStore::open(dir.path().into()).unwrap();
+        let mut db = open();
+        db.update(Change::Consent(true)).unwrap();
+        db.update(Change::Profile(Profile::Strict)).unwrap();
+        let mut db = open();
+        let s = db.snapshot().unwrap();
+        assert!(s.consent);
+        assert_eq!(s.profile, Profile::Strict);
+        let events: Vec<Entry> =
+            serde_json::from_reader(File::open(db.export().unwrap()).unwrap()).unwrap();
+        assert_eq!(events.len(), 4);
+        db.update(Change::Clear).unwrap();
+        assert!(db.snapshot().unwrap().events.is_empty());
+        assert_eq!(open().snapshot().unwrap().events.len(), 1);
+    }
+    #[test]
+    fn never_overwrite_unknown_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Snapshot {
+            version: 2,
+            ..Default::default()
+        };
+        let file = write(dir.path(), FILE, &s).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(DesktopStore::open(dir.path().into()).is_err());
+        assert_eq!(bytes, std::fs::read(file).unwrap());
+    }
+}

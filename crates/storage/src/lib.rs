@@ -29,3 +29,4 @@ mod protected;
 mod vault;
 #[cfg(windows)]
 pub use vault::{WindowsEnrollment, WindowsVault};
+pub mod desktop;

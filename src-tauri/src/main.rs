@@ -1,6 +1,235 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod demo;
+
+use fs_platform::Operation;
+use fs_storage::desktop::{Change, Code, DesktopStore, Profile, Snapshot};
+use std::sync::Mutex;
+use tauri::{
+    AppHandle, Manager, WebviewWindow,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
+};
+#[cfg(windows)]
+use tauri_plugin_autostart::ManagerExt;
+
+type Reply<T> = Result<T, &'static str>;
+type Store = Mutex<Option<DesktopStore>>;
+const STORE_ERROR: &str = "Local settings are unavailable. Protection remains off. Check your app data folder and restart FaceSentinel.";
+fn access<T>(app: &AppHandle, f: impl FnOnce(&mut DesktopStore) -> std::io::Result<T>) -> Reply<T> {
+    let state = app.state::<Store>();
+    let mut guard = state.lock().map_err(|_| STORE_ERROR)?;
+    f(guard.as_mut().ok_or(STORE_ERROR)?).map_err(|_| STORE_ERROR)
+}
+fn save(app: &AppHandle, change: Change) -> Reply<()> {
+    access(app, |db| db.update(change))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    local: Snapshot,
+    windows: bool,
+    startup: Option<bool>,
+    camera_active: bool,
+    armed: bool,
+    version: String,
+}
+
+#[tauri::command]
+fn get_status(app: AppHandle) -> Reply<Status> {
+    #[cfg(windows)]
+    let startup = app.autolaunch().is_enabled().ok();
+    #[cfg(not(windows))]
+    let startup = None;
+    Ok(Status {
+        local: access(&app, DesktopStore::snapshot)?,
+        windows: cfg!(windows),
+        startup,
+        camera_active: false,
+        armed: false,
+        version: app.package_info().version.to_string(),
+    })
+}
+
+#[cfg(windows)]
+async fn authorize(window: WebviewWindow, op: Operation) -> Reply<()> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let ui = window.clone();
+    let unavailable = "Windows verification is unavailable. No changes were made.";
+    window
+        .run_on_main_thread(move || {
+            let result = ui
+                .hwnd()
+                .map_err(|_| fs_platform::PlatformError::Unsupported)
+                .and_then(fs_platform::WindowsVerifier::new)
+                .and_then(|v| v.prompt(op));
+            let _ = tx.send(result);
+        })
+        .map_err(|_| unavailable)?;
+    let pending = rx
+        .await
+        .map_err(|_| unavailable)?
+        .map_err(|_| unavailable)?;
+    pending
+        .await
+        .map_err(|_| "Verification was canceled or unsuccessful. No changes were made.")
+}
+#[cfg(not(windows))]
+async fn authorize(_: WebviewWindow, _: Operation) -> Reply<()> {
+    Err("This action requires Windows verification.")
+}
+
+#[tauri::command]
+async fn test_verification(window: WebviewWindow) -> Reply<()> {
+    authorize(window, Operation::TestVerification).await
+}
+#[tauri::command]
+fn set_consent(app: AppHandle, enabled: bool) -> Reply<()> {
+    save(&app, Change::Consent(enabled))
+}
+#[tauri::command]
+async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
+    authorize(window.clone(), Operation::UpdateProfile).await?;
+    save(window.app_handle(), Change::Profile(profile))
+}
+#[tauri::command]
+async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
+    authorize(window.clone(), Operation::ChangeStartup).await?;
+    #[cfg(windows)]
+    {
+        let manager = window.app_handle().autolaunch();
+        if enabled {
+            manager.enable()
+        } else {
+            manager.disable()
+        }
+        .map_err(|_| "Windows could not update launch at sign-in.")?;
+        save(
+            window.app_handle(),
+            Change::Record(if enabled {
+                Code::StartupEnabled
+            } else {
+                Code::StartupDisabled
+            }),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("Requires Windows.")
+    }
+}
+#[tauri::command]
+async fn set_retention(window: WebviewWindow, days: u16) -> Reply<()> {
+    if !(1..=365).contains(&days) {
+        return Err("Choose 1–365 days.");
+    }
+    authorize(window.clone(), Operation::ChangeRetention).await?;
+    save(window.app_handle(), Change::Retention(days))
+}
+#[tauri::command]
+async fn clear_activity(window: WebviewWindow) -> Reply<()> {
+    authorize(window.clone(), Operation::ClearActivity).await?;
+    save(window.app_handle(), Change::Clear)
+}
+#[tauri::command]
+fn export_activity(app: AppHandle) -> Reply<String> {
+    access(&app, DesktopStore::export).map(|p| p.to_string_lossy().into_owned())
+}
+#[tauri::command]
+fn simulate(app: AppHandle) -> Reply<u64> {
+    let delay = demo::run(access(&app, DesktopStore::snapshot)?.profile)?;
+    save(&app, Change::Record(Code::Simulation))?;
+    Ok(delay)
+}
+
+#[cfg(windows)]
+fn request_lock(app: &AppHandle) -> Reply<()> {
+    use fs_platform::{ScreenLocker, WindowsLocker};
+    let result = WindowsLocker.request_lock();
+    let code = if result.is_ok() {
+        Code::LockSubmitted
+    } else {
+        Code::LockFailed
+    };
+    save(app, Change::Record(code))?;
+    result.map_err(|_| "Windows rejected the lock request. Use Win + L.")
+}
+#[cfg(not(windows))]
+fn request_lock(_: &AppHandle) -> Reply<()> {
+    Err("Manual locking requires Windows.")
+}
+#[tauri::command]
+fn lock_now(app: AppHandle) -> Reply<()> {
+    request_lock(&app)
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_autostart::Builder::new().build());
+    builder
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            set_consent,
+            set_profile,
+            set_startup,
+            set_retention,
+            clear_activity,
+            export_activity,
+            simulate,
+            test_verification,
+            lock_now
+        ])
+        .setup(|app| {
+            let store = DesktopStore::open(app.path().app_local_data_dir()?).ok();
+            app.manage(Mutex::new(store));
+            let item =
+                |id: &str, label: &str, on| MenuItem::with_id(app, id, label, on, None::<&str>);
+            let status = item("status", "Protection off", false)?;
+            let open = item("open", "Open FaceSentinel", true)?;
+            let lock = item("lock", "Lock now", cfg!(windows))?;
+            let pause = item("pause", "Pause protection", false)?;
+            let quit = item("quit", "Quit FaceSentinel", true)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&status, &open, &lock, &pause, &sep, &quit])?;
+            let icon = app
+                .default_window_icon()
+                .ok_or("Missing tray icon")?
+                .clone();
+            TrayIconBuilder::new()
+                .icon(icon)
+                .tooltip("FaceSentinel · Protection off")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => show(app),
+                    "lock" => {
+                        if request_lock(app).is_err() {
+                            show(app)
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.hide().is_ok()
+            {
+                api.prevent_close();
+            }
+        })
         .run(tauri::generate_context!())
         .expect("failed to run FaceSentinel");
 }

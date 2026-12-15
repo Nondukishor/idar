@@ -1,3 +1,16 @@
 fn main() {
-    tauri_build::build()
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "get_status",
+        "set_consent",
+        "set_profile",
+        "set_startup",
+        "set_retention",
+        "clear_activity",
+        "export_activity",
+        "simulate",
+        "test_verification",
+        "lock_now",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("desktop manifest");
 }

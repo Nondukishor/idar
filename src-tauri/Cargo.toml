@@ -8,7 +8,17 @@ publish.workspace=true
 tauri-build= { version = "=2.7.4", features = [] }
 
 [dependencies]
-tauri= { version = "=2.12.5", features = [] }
+tauri = { version = "=2.12.5", features = ["tray-icon"] }
+tauri-plugin-single-instance = "=2.5.5"
+fs-storage = { path = "../crates/storage" }
+fs-platform = { path = "../crates/platform" }
+fs-security = { path = "../crates/security" }
+fs-face-engine = { path = "../crates/face-engine" }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-autostart = "=2.7.0"
+tokio = { version = "1", features = ["sync"] }
 
 [features]
 custom-protocol= ["tauri/custom-protocol"]

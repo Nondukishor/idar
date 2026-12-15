@@ -28,6 +28,11 @@ pub enum Operation {
     SaveEnrollment,
     DeleteEnrollment,
     DisableProtection,
+    UpdateProfile,
+    ClearActivity,
+    ChangeRetention,
+    ChangeStartup,
+    TestVerification,
     Pause(std::time::Duration),
 }
 
@@ -44,6 +49,16 @@ impl WindowsVerifier {
         Ok(Self(owner))
     }
     pub async fn verify(&self, operation: Operation) -> Result<(), PlatformError> {
+        self.prompt(operation)?.await
+    }
+    // Initiate on the owning UI thread and await on the command executor.
+    pub fn prompt(
+        &self,
+        operation: Operation,
+    ) -> Result<
+        impl Future<Output = Result<(), PlatformError>> + Send + 'static + use<>,
+        PlatformError,
+    > {
         use windows::{
             Security::Credentials::UI::{
                 UserConsentVerificationResult as ResultCode, UserConsentVerifier,
@@ -54,6 +69,11 @@ impl WindowsVerifier {
         use windows_future::IAsyncOperation;
         let pause;
         let prompt = match operation {
+            Operation::ClearActivity => "Clear FaceSentinel activity history",
+            Operation::ChangeRetention => "Change FaceSentinel activity retention",
+            Operation::UpdateProfile => "Change your FaceSentinel absence profile",
+            Operation::ChangeStartup => "Change FaceSentinel launch at sign-in",
+            Operation::TestVerification => "Test Windows verification for FaceSentinel setup",
             Operation::BeginEnrollment => "Start FaceSentinel enrollment",
             Operation::SaveEnrollment => "Save or replace your FaceSentinel enrollment",
             Operation::DeleteEnrollment => "Delete your FaceSentinel enrollment",
@@ -69,10 +89,12 @@ impl WindowsVerifier {
         let pending: IAsyncOperation<ResultCode> =
             unsafe { verifier.RequestVerificationForWindowAsync(self.0, &HSTRING::from(prompt)) }
                 .map_err(|_| PlatformError::RequestFailed)?;
-        match pending.await {
-            Ok(ResultCode::Verified) => Ok(()),
-            _ => Err(PlatformError::RequestFailed),
-        }
+        Ok(async move {
+            match pending.await {
+                Ok(ResultCode::Verified) => Ok(()),
+                _ => Err(PlatformError::RequestFailed),
+            }
+        })
     }
 }
 
