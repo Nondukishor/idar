@@ -496,3 +496,20 @@ There is no real accuracy result or production threshold change. Signed
 Keychain migration, SMAppService registration and login restore require
 native acceptance. No camera, OS lock, real Keychain or login setting was
 used in these checks. Other platforms remain deferred.
+
+## 2026-12-16 — macOS Milestone C in progress
+
+- Suspend now requests capture shutdown. The dashboard follows open
+  AVFoundation sessions through native teardown, including enrollment.
+  The tray distinguishes simulated actions. Worker tests cover 32 sleep
+  cycles, duplicate notifications and wake while a lock is pending.
+- [Benchmark and native checklist](docs/mac-stability.md). Strict p95
+  reached 503.419 and 503.205 ms. Nearly all excess preceded dispatch.
+  The 500 ms window is unchanged. The sampler smoke test observed the
+  synthetic benchmark for 45 seconds and collected 16 samples. This
+  provides no sustained app resource or real lock evidence.
+- All-feature workspace tests passed (102 passed, 4 ignored), Clippy
+  with warnings denied, formatting and three Python tests passed.
+  Built the Apple Silicon development DMG and verified its checksum.
+- Live camera, lock, login, crash, app hiding and accessibility checks
+  remain pending. No owner session was armed or OS settings changed.

@@ -299,10 +299,16 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ### C. Prove stability on a real Mac
 
+[Mac test protocol, measurement commands and results](docs/mac-stability.md)
+
+- [x] Stop capture on macOS suspend, track open AVFoundation sessions and distinguish simulated actions in the tray. Exercise repeated sleep and wake, missing confirmation and unlock ordering with mocks.
+- [x] Split synthetic lock timing into deadline delay and dispatch. Strict p95 was 503.419 ms and 503.205 ms on repeat. The 500 ms window remains unchanged and the target remains unmet.
+- [x] Add a read-only Mac process sampler and offline trial report. Verify against synthetic inputs and the benchmark process.
+
 - [ ] Run onboarding through dry run, then an explicitly authorized armed session. Test owner departure, replacement, spoof, camera busy or disconnected, stale inference, permission denial and revocation. Confirm the OS locks, faults are visible if confirmation fails, and unlock requires fresh verification. Test missed notifications as described in ADR 0011.
 - [ ] Exercise sleep and wake, user switching, restart, launch at login, tray-only operation, pause and resume, meeting expiry, authorized quit and crash recovery. Check actual camera state against the dashboard and tray.
 - [ ] Test hiding and restoration across Spaces and full screen with disposable apps. Include manual reopening, already hidden apps, quit and relaunch, screenshots and sharing. Check keyboard navigation, VoiceOver, permission guidance, activity export, retention and deletion.
-- [ ] Record sustained CPU, memory, battery, false locks per hour and p50/p95/p99 request and confirmation latency on each supported Mac configuration. Compare with section 15. Investigate the recorded 502.7 ms Strict p95 against the 500 ms target without shortening the owner-approved absence interval.
+- [ ] Record sustained CPU, memory, battery, false locks per hour and p50/p95/p99 request and confirmation latency on each supported Mac configuration. Compare with section 15. Compare native measurements with the synthetic deadline breakdown without shortening the owner-approved absence interval.
 
 ### D. Qualify the distribution build
 

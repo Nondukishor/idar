@@ -99,9 +99,9 @@ fn simulate(rates: Rates, status: &Status, frames: u64) -> (u32, u32, Duration) 
     (full, detect, max_gap)
 }
 
-/// Time from the last absent frame's capture to the locker call, through the
+/// Time from the first failing frame's capture to the locker call, through the
 /// real policy thread. Includes the configured absence window.
-fn lock_latency(profile: Profile, identity: Identity, runs: usize) -> Vec<Duration> {
+fn lock_latency(profile: Profile, identity: Identity, runs: usize) -> Vec<(Duration, Duration)> {
     (0..runs)
         .map(|_| {
             let clock = Instant::now();
@@ -116,14 +116,34 @@ fn lock_latency(profile: Profile, identity: Identity, runs: usize) -> Vec<Durati
                 std::thread::sleep(Duration::from_millis(5));
             }
             // Keep a 15 FPS stream of the failing observation, as live capture would.
-            let captured = Instant::now();
+            let captured = clock.now();
             loop {
                 seq += 1;
+                assert!(
+                    clock.now() - captured < Duration::from_secs(5),
+                    "missing request"
+                );
                 worker
-                    .submit(observation(clock.now(), seq, identity))
+                    .submit(observation(
+                        if seq == 4 { captured } else { clock.now() },
+                        seq,
+                        identity,
+                    ))
                     .unwrap();
                 if let Ok(requested) = rx.recv_timeout(Duration::from_micros(66_667)) {
-                    break requested - captured;
+                    let request = requested.duration_since(clock);
+                    let decision = worker
+                        .history()
+                        .into_iter()
+                        .find(|r| r.status.state == State::LockRequested)
+                        .expect("missing decision");
+                    let due = if identity == Identity::Absent {
+                        captured + profile.absence()
+                    } else {
+                        captured
+                    };
+                    assert!(decision.at >= due, "early lock decision");
+                    break (decision.at - due, request - decision.at);
                 }
             }
         })
@@ -152,10 +172,28 @@ fn main() {
             20,
         ),
     ] {
-        println!(
-            "| {name} | {} |",
-            percentiles(lock_latency(profile, identity, runs), 1e3)
-        );
+        let samples = lock_latency(profile, identity, runs);
+        let window = if identity == Identity::Absent {
+            profile.absence()
+        } else {
+            Duration::ZERO
+        };
+        for (label, times) in [
+            (
+                name,
+                samples
+                    .iter()
+                    .map(|(late, dispatch)| window + *late + *dispatch)
+                    .collect(),
+            ),
+            ("Due to policy step", samples.iter().map(|s| s.0).collect()),
+            (
+                "Policy step to locker",
+                samples.iter().map(|s| s.1).collect(),
+            ),
+        ] {
+            println!("| {label} | {} |", percentiles(times, 1e3));
+        }
     }
 
     // Policy step cost, single thread, no I/O.

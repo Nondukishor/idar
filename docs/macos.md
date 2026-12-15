@@ -129,5 +129,6 @@ with the reason, **Try again** and **Turn off protection**. To start at
 login, turn on **Settings › Launch at sign-in**; it starts hidden in the
 menu bar. See [ADR 0012](adr/0012-remembered-protection.md).
 
-Another face in view for a second also locks, because no privacy shield
-exists on macOS. **Lock now** in the header and tray locks immediately.
+Strict locks for a sustained additional face. Balanced can hide selected
+apps when shielding is configured. Dry run simulates those actions.
+See the [stability protocol](mac-stability.md) for native acceptance checks. **Lock now** in the header and tray locks immediately.
