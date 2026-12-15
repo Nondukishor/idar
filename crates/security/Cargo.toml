@@ -6,3 +6,4 @@ publish.workspace=true
 
 [dependencies]
 fs-face-engine = { path = "../face-engine" }
+fs-camera = { path = "../camera" }

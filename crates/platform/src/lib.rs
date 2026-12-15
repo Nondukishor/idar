@@ -21,3 +21,51 @@ impl ScreenLocker for MockLocker {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Operation {
+    BeginEnrollment,
+    SaveEnrollment,
+    DeleteEnrollment,
+    DisableProtection,
+}
+
+/// Use the interactive application's live HWND from the UI thread.
+#[cfg(windows)]
+pub struct WindowsVerifier(windows::Win32::Foundation::HWND);
+
+#[cfg(windows)]
+impl WindowsVerifier {
+    pub fn new(owner: windows::Win32::Foundation::HWND) -> Result<Self, PlatformError> {
+        if owner.0.is_null() {
+            return Err(PlatformError::Unsupported);
+        }
+        Ok(Self(owner))
+    }
+    pub async fn verify(&self, operation: Operation) -> Result<(), PlatformError> {
+        use windows::{
+            Security::Credentials::UI::{
+                UserConsentVerificationResult as ResultCode, UserConsentVerifier,
+            },
+            Win32::System::WinRT::IUserConsentVerifierInterop,
+            core::{HSTRING, factory},
+        };
+        use windows_future::IAsyncOperation;
+        let prompt = match operation {
+            Operation::BeginEnrollment => "Start FaceSentinel enrollment",
+            Operation::SaveEnrollment => "Save or replace your FaceSentinel enrollment",
+            Operation::DeleteEnrollment => "Delete your FaceSentinel enrollment",
+            Operation::DisableProtection => "Disable FaceSentinel protection",
+        };
+        let verifier: IUserConsentVerifierInterop =
+            factory::<UserConsentVerifier, _>().map_err(|_| PlatformError::Unsupported)?;
+        // The caller owns the live desktop window for the duration of the prompt.
+        let pending: IAsyncOperation<ResultCode> =
+            unsafe { verifier.RequestVerificationForWindowAsync(self.0, &HSTRING::from(prompt)) }
+                .map_err(|_| PlatformError::RequestFailed)?;
+        match pending.await {
+            Ok(ResultCode::Verified) => Ok(()),
+            _ => Err(PlatformError::RequestFailed),
+        }
+    }
+}
