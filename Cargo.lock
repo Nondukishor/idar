@@ -950,7 +950,12 @@ dependencies = [
 name = "fs-storage"
 version = "0.1.0"
 dependencies = [
+ "fs-camera",
+ "fs-face-engine",
+ "fs-platform",
  "fs-security",
+ "windows",
+ "zeroize",
 ]
 
 [[package]]

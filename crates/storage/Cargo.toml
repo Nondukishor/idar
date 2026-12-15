@@ -6,3 +6,17 @@ publish.workspace=true
 
 [dependencies]
 fs-security = { path = "../security" }
+
+[dev-dependencies]
+fs-camera = { path = "../camera" }
+fs-platform = { path = "../platform" }
+fs-face-engine = { path = "../face-engine" }
+zeroize = "=1.9.2"
+
+[target.'cfg(windows)'.dependencies]
+fs-camera = { path = "../camera" }
+fs-platform = { path = "../platform" }
+fs-face-engine = { path = "../face-engine" }
+zeroize = "=1.9.2"
+
+windows = { version = "=0.62.2", features = ["Win32_Security_Cryptography","Win32_Security_Authorization","Win32_Storage_FileSystem"] }

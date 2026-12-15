@@ -4,6 +4,8 @@ pub enum StoreError {
     Missing,
     Corrupt,
     Unavailable,
+    Unauthorized,
+    InvalidEnrollment,
 }
 pub trait TemplateStore {
     fn load(&self) -> Result<TemplateSet, StoreError>;
@@ -20,3 +22,10 @@ impl TemplateStore for MockStore {
         Ok(())
     }
 }
+
+#[cfg(any(windows, test))]
+mod protected;
+#[cfg(windows)]
+mod vault;
+#[cfg(windows)]
+pub use vault::{WindowsEnrollment, WindowsVault};
