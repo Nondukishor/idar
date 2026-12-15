@@ -1,8 +1,13 @@
 # FaceSentinel
 
-Development dashboard with automatic protection disabled. **Run simulation**
-uses synthetic observations and a mock locker. **Lock now** on Windows
-requests a real system lock. Live enrollment and monitoring are unavailable.
+macOS development build with opt-in enrollment and monitoring. Real protection
+can hide selected apps and lock the Mac. **Dry run** uses live camera checks
+and simulates those actions. **Run simulation** uses synthetic observations.
+Previously enabled protection can resume at launch. Thresholds are experimental.
+
+See [macOS setup and recovery](docs/adr/0016-macos-milestone-a.md). If you
+saved apps before Milestone A, verify and save them again in Settings before
+starting Balanced protection. Choose a camera there if you have several.
 
 Use stable Rust with rustfmt and Clippy, Node 26, npm and Tauri 2 native build prerequisites.
 Run from the repository root.

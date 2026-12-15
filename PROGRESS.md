@@ -440,3 +440,32 @@ typecheck and 21 UI tests (1 new).
 Not done by the agent: hiding a real app, the app icon (a design
 decision; no SVG renderer here), and every item that needs Windows or
 Linux hardware, consented data, credentials or a remote.
+
+## macOS Milestone A — 2026-12-16
+
+Implemented live app hiding, authenticated worker-owned meetings, camera
+selection by AVFoundation ID and enrollment liveness. Existing Balanced
+app selections require reapproval in Settings. See [ADR 0016](docs/adr/0016-macos-milestone-a.md)
+for setup and recovery. The previous note about missing app icons was
+superseded by the SVG and platform assets in ce46154.
+
+On Apple Silicon macOS, passed `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and
+`cargo test --workspace --locked`. Repeated Clippy and tests with
+`--all-features --locked`. Both runs passed 91 tests. Four optional
+checks were ignored in each run (three reference model comparisons and
+the read-only Mac app listing). Frontend lint, 3 manifest tests, 27 UI
+tests, typecheck and production frontend build passed with
+`npm --prefix frontend run lint`, `npm --prefix frontend test` and
+`npm --prefix frontend run build`.
+
+`CI=true pnpm run tauri build -- --bundles dmg` produced the 21.71 MiB
+Apple Silicon development image for code through 9a86634.
+`hdiutil verify` passed. SHA-256
+`0f6aab3babe3652b27cfa960f7f8598fe92970084abd07cba82b86391e14cec0`.
+
+No live camera, Keychain or authentication prompts, app hiding or real
+locks were exercised. Next run the native Milestone A acceptance checklist
+in plan.md on a consenting test account. Calibration, stability testing,
+licensing, distribution signing and notarization remain open. No Windows
+or Linux validation was run in this macOS-only milestone.

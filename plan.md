@@ -167,12 +167,12 @@ These are the original cross-platform milestones. Use section 17 for the active 
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (desktop icons, macOS shield and Linux packaging)
+### Status — 2026-12-16 (macOS Milestone A implementation)
 A checked item records the work described. Hardware acceptance is tracked separately. See [progress](PROGRESS.md) and [design decisions](docs/adr/).
 
 Only Phase 0 has passed its acceptance gate. Hosted CI remains pending. Phases 1–7 have implementations with outstanding Windows hardware, calibration and release checks. The owner completed one macOS enrollment. A full armed session on hardware remains unverified. The first Linux adapters passed cross-target Clippy and still need native testing.
 
-The latest recorded checks include 83 passing Rust tests, four ignored tests, frontend lint, typecheck and 21 passing dashboard tests. The read-only macOS app listing passed separately. Windows and Linux cross-target Clippy passed. Native runs on those platforms remain open.
+Milestone A passed 91 Rust tests with four ignored, frontend lint and typecheck, three manifest tests and 27 dashboard tests. The read-only macOS app listing passed separately. Windows and Linux cross-target Clippy passed before Milestone A. Native runs on those platforms remain open.
 
 - **Cross-cutting**
   - [ ] Push to a remote and get a green hosted CI run (Linux/macOS/Windows jobs, audit workflow).
@@ -203,13 +203,13 @@ The latest recorded checks include 83 passing Rust tests, four ignored tests, fr
   - [ ] MiniFASNet checkpoint licensing review.
   - [x] Load the liveness model when arming (macOS and Windows): MiniFASNet plus owner-supplied `liveness-bands.txt`; release refuses to arm without both, before any permission prompt.
   - [x] The local macOS DMG contains MiniFASNet and a bands file.
-  - [ ] Validate the bands on held-out data, resolve checkpoint distribution rights and run liveness during enrollment.
+  - [ ] Validate the bands on held-out data and resolve checkpoint distribution rights. Mac enrollment now requires liveness.
 - **6 — Privacy shield**
   - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
   - [ ] Verify Windows meeting authentication, cancellation, early end and tray expiry. Meeting simulation is currently Windows-only.
   - [ ] Test macOS hiding with disposable apps across Spaces and full screen. Check already-hidden apps, manual reopening, quit and relaunch, restoration and screen-sharing exposure.
   - [x] macOS shield adapter: `MacShield` hides selected apps and restores only those it hid; a selected app visible during a cover is a failure, which locks ([ADR 0015](docs/adr/0015-macos-shield.md)). Settings lists and saves macOS apps. Hiding not yet exercised on hardware.
-  - [ ] Connect the macOS adapter to the live policy worker and use its meeting state for the tray and dashboard. Until then, an additional face for 1 second requests a lock.
+  - [x] Connected the macOS adapter to the live policy worker. The tray and dashboard reflect its meeting state.
   - [ ] Verify that Strict still requests a lock, Balanced restores only after stable owner verification, and meetings never disable owner-absence checks.
 - **7 — Optimization/release**
   - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration. Now measurable on macOS to confirmed lock.
@@ -224,7 +224,7 @@ The latest recorded checks include 83 passing Rust tests, four ignored tests, fr
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
   - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item and signed runtime validation. The build script already pins the ONNX Runtime archive.
-  - [x] Rebuilt the local Apple Silicon DMG (21.70 MiB) with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
+  - [x] Rebuilt the local Apple Silicon DMG with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
   - [x] Replaced the placeholder with a 1024×1024 SVG, desktop icons and a monochrome macOS menu bar icon. Verified the packaged ICNS against the source asset.
   - [x] Applied the new shield and visor design to the dashboard and browser favicon. The [editable SVG](frontend/public/facesentinel.svg) is the source for the desktop icon set.
   - [ ] Review the installed Dock and menu bar icons in light and dark modes, the Windows taskbar and tray, and Linux launchers. Check the enrollment face box and live dashboard on hardware.
@@ -252,7 +252,7 @@ On 2026-12-16, `python3 -I scripts/release.py preflight` returned nine findings 
 | --- | --- |
 | 4 shared blockers | Missing project license, pending MiniFASNet checkpoint rights, six components missing notice text, and uncalibrated recognition and liveness thresholds. |
 | 3 Windows checks | Signing thumbprint, timestamp URL and Windows hardware tests are deferred. |
-| 1 stale check | The script unconditionally reports missing live monitoring. The desktop pipeline exists. Live shielding and macOS acceptance remain open. |
+| 1 stale check | The script unconditionally reports missing live monitoring. The desktop pipeline exists. Live shielding is wired on macOS. Hardware acceptance remains open. |
 
 The script does not evaluate macOS distribution readiness. Inspection of the mounted Apple Silicon app with `codesign -dv` showed an ad-hoc signature, no team identifier and no sealed resources. The package contained YuNet, SFace, MiniFASNet, ONNX Runtime and `liveness-bands.txt`. File presence and hash checks establish neither threshold quality nor redistribution rights.
 
@@ -274,14 +274,17 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ## 17. macOS production checklist
 
-**Release decision as of 2026-12-16 — blocked.** One enrollment and a verified local DMG are recorded. A complete armed session, production calibration and signed installation are still unverified. Start with A. Begin licensing and consented evaluation preparation in parallel.
+**Release decision as of 2026-12-16 — blocked.** One enrollment and a verified local DMG are recorded. A complete armed session, production calibration and signed installation are still unverified. Milestone A is implemented with mock coverage. Complete native acceptance and prepare Milestone B calibration and licensing.
 
 ### A. Complete the macOS features
 
-- [ ] **Live shield.** [Monitoring](src-tauri/src/monitor.rs) sets `restore_after: None`. Pass the verified app selection, timing and consent to the worker and attach `MacShield`. Confirm Balanced hides only selected apps, restores only apps it hid after stable fresh verification, and requests a lock on failure. Preserve Strict and empty-selection lock behavior.
-- [ ] **Meeting mode.** [Settings](frontend/src/ShieldSettings.tsx) offers a Windows simulation. Add fresh macOS verification, a bounded live meeting, tray countdown, early end and automatic expiry. Use worker state throughout. Verify that owner loss, spoof and camera failures still request a lock.
-- [ ] **Camera choice.** [Enrollment](src-tauri/src/enroll.rs) and monitoring both take the first enumerated device. Support explicit selection and use the same device throughout. Test a missing or disconnected selected camera and explain recovery.
-- [ ] **Enrollment and recovery.** Apply liveness to enrollment. Test fresh authorization and cancellation for enrollment, replacement, deletion, disabling protection and quit. Exercise missing, corrupt and inaccessible templates and recovery without bypassing OS authentication.
+[Mac implementation and recovery notes](docs/adr/0016-macos-milestone-a.md)
+
+- [x] **Live shield.** Balanced checks Keychain approval for selected apps and timing before attaching MacShield. Strict and empty selections keep the lock response. Dry runs simulate hiding.
+- [x] **Meeting mode.** Added scoped verification, worker-owned expiry, menu bar and dashboard countdown and early end. Tests exercise owner absence, spoof and camera failure.
+- [x] **Camera choice.** Settings lists Mac cameras. Enrollment and monitoring share a saved AVFoundation ID and refuse to switch silently. A sole camera is remembered automatically on first use.
+- [x] **Enrollment and recovery.** Require live samples, discard canceled enrollment, serialize camera operations and explain missing, unreadable and inaccessible templates. Mock tests cover cancellation and authorization.
+- [ ] **Native acceptance.** Verify actual prompts and Keychain persistence, camera selection and disconnection, enrollment and replacement, authenticated deletion and disarming, real hiding and restoration, and meeting expiry in an owner-run session. Keep the release blocked until the remaining checks below pass.
 
 ### B. Replace development settings with evaluated settings
 
