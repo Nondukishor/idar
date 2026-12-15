@@ -26,7 +26,7 @@ agent. It does not replace an independent review before release.
 | # | Severity | Finding | Required action |
 |---|---|---|---|
 | 1 | High | Live monitoring is not wired. The protections reviewed here exist as tested components only. | Wire them in, then repeat this review on the integrated path. |
-| 2 | High | The Strict absence window (500 ms) plus detection latency exceeds the 500 ms p95 target. | Owner decision with calibration data. |
+| 2 | High | The Strict absence window (500 ms) plus detection latency exceeds the 500 ms p95 target. | Owner kept 500 ms on 2026-12-16. Revisit with calibration and Windows timings, and disclose the measured latency. |
 | 3 | Medium | The watchdog fallback is a closure supplied by the shell. A fallback that does not call `LockWorkStation` would defeat it. | Review the integration code. Add a Windows test that the fallback reaches the native locker. |
 | 4 | Medium | `Worker::submit` blocks when the queue (8) is full. A capture loop using it stalls behind a slow policy thread. Heartbeats would catch it, but late. | Use `try_submit` from capture and inference loops, and drop stale samples. |
 | 5 | Medium | The MiniFASNet checkpoint license is unresolved, and there is no project LICENSE. | Legal review. Enforced by the preflight. |

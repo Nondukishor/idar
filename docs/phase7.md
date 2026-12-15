@@ -62,8 +62,10 @@ the configured window (500 ms Strict, 1500 ms Balanced) plus up to about
 5 ms of timer overhead. **This misses the plan's aspirational target**
 of p95 absence-to-lock-request at or below 500 ms in Strict. That target
 also has to absorb detection latency. Meeting it means shortening the
-Strict window. That is a security policy change, so the owner must decide it
-with calibration data. The window was left unchanged.
+Strict window. That is a security policy change. On 2026-12-16 the owner
+decided to keep 500 ms for now and revisit it once calibration and Windows
+timings exist. Until then the 500 ms target is not met. Release text must
+report the measured latency rather than claim the target.
 
 Adaptive cadence over a simulated 10 minute verified session at 15 FPS:
 

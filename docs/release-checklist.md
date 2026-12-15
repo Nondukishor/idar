@@ -14,8 +14,9 @@ marked (auto). It exits non-zero while any of them are open.
 - [ ] Recognition threshold and liveness bands are calibrated on a
       consented, subject-disjoint set. Held-out FAR, FRR, APCER and BPCER
       are published with counts. (auto: listed as an open gate)
-- [ ] The owner has decided on the Strict absence window, given the
-      benchmark in [phase7.md](phase7.md).
+- [x] The owner has decided on the Strict absence window: keep 500 ms
+      for now (2026-12-16). Revisit with calibration and Windows timings,
+      and state the measured absence-to-lock latency in the limitations text.
 - [ ] Performance is measured on documented reference hardware: p50, p95
       and p99 for capture-to-decision and decision-to-confirmed-lock, CPU,
       RSS, battery and false locks per hour.

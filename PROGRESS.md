@@ -256,5 +256,6 @@ The audit workflow is untested. No signing certificate was used, no NSIS
 installer was built, and no Windows install, update or uninstall was
 run. No model timings were taken: the trusted runtime and model files are
 not on this machine. The cadence and watchdog are not wired into the
-shell. Next: decide the Strict window, wire the live pipeline with the
+shell. The owner chose to keep the 500 ms Strict window for now. It will be
+revisited with calibration data. Next: wire the live pipeline with the
 watchdog fallback, then run the release checklist on a clean Windows VM.
