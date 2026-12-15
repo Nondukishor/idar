@@ -69,6 +69,7 @@ export type Status = {
 		profile: Profile;
 		retentionDays: number;
 		events: Entry[];
+		protection?: { dryRun: boolean } | null;
 	};
 	windows: boolean;
 	platform?: "windows" | "macos" | "other";
@@ -77,6 +78,7 @@ export type Status = {
 	cameraActive: boolean;
 	armed: boolean;
 	monitor?: Monitor | null;
+	restoreError?: string | null;
 	version: string;
 };
 export const desktop = isTauri();

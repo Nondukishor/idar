@@ -12,8 +12,11 @@ use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use tauri_plugin_autostart::ManagerExt;
+
+/// Passed by the login item so a launch at login starts in the tray.
+const AUTOSTART: &str = "--autostart";
 
 type Reply<T> = Result<T, &'static str>;
 type Store = Mutex<Option<DesktopStore>>;
@@ -49,15 +52,17 @@ struct Status {
     armed: bool,
     /// Live policy view while protection is on.
     monitor: Option<monitor::View>,
+    /// Why remembered protection did not start at launch.
+    restore_error: Option<&'static str>,
     meeting_seconds: u64,
     version: String,
 }
 
 #[tauri::command]
 async fn get_status(app: AppHandle) -> Reply<Status> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let startup = app.autolaunch().is_enabled().ok();
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let startup = None;
     let live = monitor::view(&app);
     Ok(Status {
@@ -75,6 +80,7 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         camera_active: live.as_ref().is_some_and(monitor::View::camera),
         armed: monitor::armed(&app),
         monitor: live,
+        restore_error: monitor::failure(&app),
         meeting_seconds: app
             .state::<shield::Meeting>()
             .remaining()?
@@ -170,7 +176,7 @@ async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
 #[tauri::command]
 async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
     authorize(window.clone(), Operation::ChangeStartup).await?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let manager = window.app_handle().autolaunch();
         if enabled {
@@ -178,7 +184,13 @@ async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
         } else {
             manager.disable()
         }
-        .map_err(|_| "Windows could not update launch at sign-in.")?;
+        .map_err(|_| {
+            if cfg!(windows) {
+                "Windows could not update launch at sign-in."
+            } else {
+                "macOS could not update the login item."
+            }
+        })?;
         save(
             window.app_handle(),
             Change::Record(if enabled {
@@ -188,10 +200,10 @@ async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
             }),
         )
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = enabled;
-        Err("Requires Windows.")
+        Err("Requires Windows or macOS.")
     }
 }
 #[tauri::command]
@@ -265,11 +277,13 @@ async fn arm(app: AppHandle, dry_run: bool) -> Reply<()> {
 /// Turning protection off always needs fresh OS verification.
 #[tauri::command]
 async fn disarm(window: WebviewWindow) -> Reply<()> {
-    if !monitor::armed(window.app_handle()) {
+    let app = window.app_handle();
+    let remembered = access(app, DesktopStore::snapshot)?.protection.is_some();
+    if !monitor::armed(app) && !remembered {
         return Ok(());
     }
     authorize(window.clone(), Operation::DisableProtection).await?;
-    monitor::disarm(window.app_handle())
+    monitor::disarm(window.app_handle(), true)
 }
 #[tauri::command]
 fn resume_monitoring(app: AppHandle) -> Reply<()> {
@@ -289,7 +303,7 @@ fn quit(app: &AppHandle) {
         if authorize(window, Operation::DisableProtection)
             .await
             .is_ok()
-            && monitor::disarm(&app).is_ok()
+            && monitor::disarm(&app, false).is_ok()
         {
             app.exit(0);
         } else {
@@ -309,8 +323,13 @@ fn show(app: &AppHandle) {
 fn main() {
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
-    #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_autostart::Builder::new().build());
+    #[cfg(any(windows, target_os = "macos"))]
+    let autostart = tauri_plugin_autostart::Builder::new().arg(AUTOSTART);
+    // A per-user LaunchAgent works for unsigned development builds.
+    #[cfg(target_os = "macos")]
+    let autostart = autostart.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = builder.plugin(autostart.build());
     builder
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -346,6 +365,12 @@ fn main() {
             app.manage(shield::Meeting::default());
             app.manage(enroll::Enroller::default());
             app.manage(monitor::Monitor::default());
+            if std::env::args().any(|a| a == AUTOSTART)
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.hide();
+            }
+            tauri::async_runtime::spawn(monitor::restore(app.handle().clone()));
             // Screen lock, unlock, sleep and wake confirm and reset protection.
             #[cfg(target_os = "macos")]
             {
@@ -401,4 +426,43 @@ fn main() {
                 quit(app);
             }
         });
+}
+
+/// Tauri refuses any command missing from the build manifest or the
+/// capability at runtime, and mocked UI tests cannot notice. Keep all three
+/// lists identical.
+#[test]
+fn every_handler_is_allowed() {
+    use std::collections::BTreeSet;
+    let between = |text: &'static str, start: &str, end: &str| {
+        let from = text.find(start).expect("start marker") + start.len();
+        let len = text[from..].find(end).expect("end marker");
+        &text[from..from + len]
+    };
+    let names = |list: &str| -> BTreeSet<String> {
+        list.split(',')
+            .map(|n| {
+                n.trim()
+                    .trim_matches('"')
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .filter(|n| !n.is_empty())
+            .collect()
+    };
+    let handlers = names(between(include_str!("main.rs"), "generate_handler![", "]"));
+    let manifest = names(between(include_str!("../build.rs"), "commands(&[", "]"));
+    let allowed: BTreeSet<String> = names(between(
+        include_str!("../capabilities/main.json"),
+        "\"permissions\": [",
+        "]",
+    ))
+    .into_iter()
+    .map(|p| p.trim_start_matches("allow-").replace('-', "_"))
+    .collect();
+    assert!(handlers.contains("arm"));
+    assert_eq!(handlers, manifest);
+    assert_eq!(handlers, allowed);
 }

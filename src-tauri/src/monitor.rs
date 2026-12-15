@@ -52,7 +52,7 @@ mod mac {
     };
     use fs_storage::{
         MacVault, StoreError,
-        desktop::{Change, Code, Profile as Preference},
+        desktop::{Change, Code, DesktopStore, Profile as Preference, Remembered},
     };
     use std::{
         sync::{
@@ -149,8 +149,9 @@ mod mac {
         }
     }
 
+    /// The armed pipeline, and why remembered protection last failed to start.
     #[derive(Default)]
-    pub struct Monitor(Mutex<Option<Armed>>);
+    pub struct Monitor(Mutex<Option<Armed>>, Mutex<Option<&'static str>>);
     const BUSY: &str = "Protection state is unavailable. Restart FaceSentinel.";
 
     pub fn armed(app: &AppHandle) -> bool {
@@ -296,11 +297,57 @@ mod mac {
             controller: Some(thread),
         });
         drop(slot);
-        crate::save(&app, Change::Record(Code::ProtectionOn))
+        set_failure(&app, None);
+        crate::save(&app, Change::Record(Code::ProtectionOn))?;
+        crate::save(&app, Change::Remember(Some(Remembered { dry_run })))
+    }
+
+    fn set_failure(app: &AppHandle, value: Option<&'static str>) {
+        if let Ok(mut f) = app.state::<Monitor>().1.lock() {
+            *f = value;
+        }
+    }
+    /// Why remembered protection did not start at launch, until it next starts.
+    pub fn failure(app: &AppHandle) -> Option<&'static str> {
+        app.state::<Monitor>().1.lock().ok().and_then(|f| *f)
+    }
+
+    /// Turn remembered protection back on at launch. A failure is never
+    /// silent: it is recorded, shown in the tray and the window opens.
+    pub async fn restore(app: AppHandle) {
+        let Ok(local) = crate::access(&app, DesktopStore::snapshot) else {
+            return;
+        };
+        let Some(remembered) = local.protection else {
+            return;
+        };
+        if let Err(e) = arm(
+            app.clone(),
+            local.consent,
+            local.profile,
+            remembered.dry_run,
+        )
+        .await
+        {
+            set_failure(&app, Some(e));
+            let _ = crate::save(&app, Change::Record(Code::ProtectionFault));
+            tray(
+                &app,
+                "Protection didn't start",
+                "FaceSentinel · Protection didn't start",
+            );
+            crate::show(&app);
+        }
     }
 
     /// The caller must have verified the owner for `Operation::DisableProtection`.
-    pub fn disarm(app: &AppHandle) -> Reply<()> {
+    /// `forget` also stops protection from being restored at the next launch;
+    /// quitting keeps it remembered.
+    pub fn disarm(app: &AppHandle, forget: bool) -> Reply<()> {
+        if forget {
+            crate::save(app, Change::Remember(None))?;
+            set_failure(app, None);
+        }
         let armed = app.state::<Monitor>().0.lock().map_err(|_| BUSY)?.take();
         if armed.is_none() {
             return Ok(());
@@ -566,8 +613,12 @@ mod other {
     pub async fn arm(_: AppHandle, _: bool, _: Preference, _: bool) -> Reply<()> {
         Err("Live protection is available on macOS in this build.")
     }
-    pub fn disarm(_: &AppHandle) -> Reply<()> {
+    pub fn disarm(_: &AppHandle, _: bool) -> Reply<()> {
         Ok(())
+    }
+    pub async fn restore(_: AppHandle) {}
+    pub fn failure(_: &AppHandle) -> Option<&'static str> {
+        None
     }
     pub fn resume(_: &AppHandle) -> Reply<()> {
         Err("Protection is off.")

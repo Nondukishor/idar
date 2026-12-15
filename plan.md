@@ -197,7 +197,7 @@ Phase 0 is the only gate passed (hosted CI never ran: the repository has no remo
   - [x] Armed monitoring on macOS (dry-run lock, authenticated turn-off and quit).
   - [x] macOS native lock, session lock/unlock, user switching and sleep/wake notifications (code; not yet exercised by the owner).
   - [ ] Owner-run session on real hardware: lock confirmation, unlock and re-verification, sleep/wake, false-lock rate, absence-to-confirmed-lock latency.
-  - [ ] Persisted armed state and launch at login on macOS.
+  - [x] Remembered protection across relaunch and launch at login on macOS (ADR 0012); restore failures are visible.
   - [ ] macOS liveness (off) and quality-threshold calibration.
   - [ ] Agent-verified view of the enrollment preview/face box.
   - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.

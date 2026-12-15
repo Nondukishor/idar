@@ -1,4 +1,5 @@
-//! Settings and non-biometric event codes only. No persistent armed flag.
+//! Settings and non-biometric event codes only. Whether protection should be
+//! restored after relaunch is remembered here; the enrollment itself never is.
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -76,11 +77,21 @@ impl ShieldPrefs {
     }
 }
 
+/// Protection to restore at launch. Only turning protection off (with OS
+/// verification) or withdrawing consent clears it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Remembered {
+    pub dry_run: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Snapshot {
     #[serde(default)]
     pub shield: ShieldPrefs,
+    #[serde(default)]
+    pub protection: Option<Remembered>,
     version: u8,
     pub consent: bool,
     pub profile: Profile,
@@ -93,6 +104,7 @@ impl Default for Snapshot {
         Self {
             version: 1,
             shield: ShieldPrefs::default(),
+            protection: None,
             consent: false,
             profile: Profile::default(),
             retention_days: 30,
@@ -108,6 +120,9 @@ pub enum Change {
     Retention(u16),
     Clear,
     Record(Code),
+    /// Set or forget the protection to restore at launch. Records no event;
+    /// turning protection on or off records its own.
+    Remember(Option<Remembered>),
 }
 const LIMIT: usize = 256;
 impl Snapshot {
@@ -120,6 +135,9 @@ impl Snapshot {
         let code = match change {
             Change::Consent(value) => {
                 self.consent = value;
+                if !value {
+                    self.protection = None;
+                }
                 if value {
                     Code::ConsentGranted
                 } else {
@@ -144,6 +162,13 @@ impl Snapshot {
             Change::Retention(_) => return Err(io::ErrorKind::InvalidInput.into()),
             Change::Clear => {
                 self.events.clear();
+                return Ok(());
+            }
+            Change::Remember(protection) => {
+                if protection.is_some() && !self.consent {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                self.protection = protection;
                 return Ok(());
             }
             Change::Record(code) => code,
@@ -191,6 +216,7 @@ impl DesktopStore {
         };
         if data.version != 1
             || !data.shield.valid()
+            || (data.protection.is_some() && !data.consent)
             || !(1..=365).contains(&data.retention_days)
             || data.events.len() > LIMIT
             || data.events.iter().any(|e| e.at > 253_402_300_799)
@@ -287,6 +313,28 @@ mod tests {
         db.update(Change::Clear).unwrap();
         assert!(db.snapshot().unwrap().events.is_empty());
         assert_eq!(open().snapshot().unwrap().events.len(), 1);
+    }
+    #[test]
+    fn remembers_protection_until_turned_off_or_consent_withdrawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || DesktopStore::open(dir.path().into()).unwrap();
+        let mut db = open();
+        let on = Some(Remembered { dry_run: false });
+        assert!(db.update(Change::Remember(on)).is_err());
+        db.update(Change::Consent(true)).unwrap();
+        db.update(Change::Remember(on)).unwrap();
+        let s = open().snapshot().unwrap();
+        assert_eq!(s.protection, on);
+        // Remembering records nothing by itself.
+        assert!(s.events.iter().all(|e| e.code != Code::ProfileChanged));
+        let mut db = open();
+        db.update(Change::Consent(false)).unwrap();
+        assert_eq!(open().snapshot().unwrap().protection, None);
+        db.update(Change::Consent(true)).unwrap();
+        db.update(Change::Remember(Some(Remembered { dry_run: true })))
+            .unwrap();
+        db.update(Change::Remember(None)).unwrap();
+        assert_eq!(open().snapshot().unwrap().protection, None);
     }
     #[test]
     fn never_overwrite_unknown_versions() {

@@ -19,6 +19,9 @@ fn main() {
         "commit_enrollment",
         "cancel_enrollment",
         "delete_enrollment",
+        "arm",
+        "disarm",
+        "resume_monitoring",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("desktop manifest");

@@ -385,3 +385,34 @@ it("explains a real lock and waits for macOS", async () => {
 	await screen.findByText("Locked");
 	expect(button("Resume monitoring")).toBeTruthy();
 });
+
+it("offers retry or turn off when remembered protection failed to start", async () => {
+	ipc.mockResolvedValue({
+		...mac,
+		restoreError: "Enroll your face before turning on protection.",
+		local: { ...mac.local, protection: { dryRun: true } },
+	});
+	render(<App />);
+	await screen.findByText(/didn't start after FaceSentinel opened/);
+	ipc.mockResolvedValueOnce(null);
+	fireEvent.click(button("Try again"));
+	await screen.findByText(/stays on after FaceSentinel restarts/);
+	expect(ipc.mock.calls.find(([cmd]) => cmd === "arm")?.[1]).toEqual({
+		dryRun: true,
+	});
+	expect(button("Turn off protection")).toBeTruthy();
+});
+
+it("lets macOS change launch at login", async () => {
+	ipc.mockResolvedValue({ ...mac, startup: false });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	expect(screen.getByText(/Start FaceSentinel in the menu bar/)).toBeTruthy();
+	const toggle = screen.getByRole("switch");
+	expect(toggle.disabled).toBe(false);
+	ipc.mockResolvedValueOnce(null);
+	fireEvent.click(toggle);
+	await screen.findByText("Startup setting saved.");
+	expect(ipc).toHaveBeenCalledWith("set_startup", { enabled: true });
+});

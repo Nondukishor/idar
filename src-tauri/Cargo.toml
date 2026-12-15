@@ -16,8 +16,10 @@ fs-security = { path = "../crates/security" }
 fs-face-engine = { path = "../crates/face-engine" }
 serde = { version = "1", features = ["derive"] }
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tauri-plugin-autostart = "=2.7.0"
+
+[target.'cfg(windows)'.dependencies]
 tokio = { version = "1", features = ["sync"] }
 
 [features]

@@ -75,8 +75,9 @@ choose **Verify and save** and verify again. **Replace enrollment** and
   0.363 cosine threshold, and runs without liveness in development mode.
   A release build refuses to arm without a liveness model.
 - Locking needs Accessibility permission, and a rebuilt debug app may
-  need it granted again. Protection is off after relaunch, and there is
-  no launch at login on macOS yet (plan Phase 8).
+  need it granted again.
+- Launch at login uses a LaunchAgent pointing at the app's current path.
+  If you move or rebuild the app somewhere else, toggle the setting again.
 
 ## Live protection
 
@@ -98,6 +99,14 @@ choose **Verify and save** and verify again. **Replace enrollment** and
    dashboard shows a protection fault.
 4. **Turn off protection** asks for Touch ID or your password. So does
    quitting from the tray or with Cmd+Q while protection is on.
+
+Protection is remembered. After quitting or restarting, FaceSentinel
+turns it back on when it opens, and must recognise you within 10 seconds.
+Only **Turn off protection** forgets it. If it cannot start (for example
+the enrollment is missing or a permission was revoked), the window opens
+with the reason, **Try again** and **Turn off protection**. To start at
+login, turn on **Settings › Launch at sign-in**; it starts hidden in the
+menu bar. See [ADR 0012](adr/0012-remembered-protection.md).
 
 Another face in view for a second also locks, because no privacy shield
 exists on macOS. **Lock now** in the header and tray locks immediately.

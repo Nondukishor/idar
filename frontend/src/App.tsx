@@ -218,12 +218,14 @@ export function App() {
 	const live = status?.monitor ?? null;
 	const armed = status?.armed === true;
 	const [dryRun, setDryRun] = useState(false);
-	const arm = () =>
+	const remembered = local?.protection ?? null;
+	const arm = (mode = dryRun) =>
 		run(async () => {
-			await execute("arm", { dryRun });
-			return dryRun
-				? "Protection is on. Lock requests are a dry run: they are logged, and nothing is locked."
-				: "Protection is on. Your Mac locks when you step away.";
+			await execute("arm", { dryRun: mode });
+			const kept = " It stays on after FaceSentinel restarts until you turn it off.";
+			return mode
+				? `Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.${kept}`
+				: `Protection is on. Your Mac locks when you step away.${kept}`;
 		});
 	const disarm = () =>
 		run(async () => {
@@ -363,6 +365,22 @@ export function App() {
 						</div>
 					)}
 					{!status && !error && <p>Reading local settings…</p>}
+					{status?.restoreError && !armed && (
+						<div className="banner error" role="alert">
+							Protection was on but didn't start after FaceSentinel opened:{" "}
+							{status.restoreError}
+							<button
+								type="button"
+								disabled={unavailable}
+								onClick={() => arm(remembered?.dryRun ?? false)}
+							>
+								Try again
+							</button>
+							<button type="button" disabled={unavailable} onClick={disarm}>
+								Turn off protection
+							</button>
+						</div>
+					)}
 					{status && local && (
 						<>
 							{page === "Overview" && (
@@ -422,7 +440,7 @@ export function App() {
 																	type="button"
 																	className="mint"
 																	disabled={unavailable || !local.consent}
-																	onClick={arm}
+																	onClick={() => arm()}
 																>
 																	<Shield />
 																	Turn on protection
@@ -698,8 +716,8 @@ export function App() {
 											))}
 										</div>
 										<small>
-											Changing the profile or startup setting requires Windows
-											verification.
+											Changing the profile or startup setting requires{" "}
+											{verifier} verification.
 										</small>
 									</section>
 									<section className="card">
@@ -707,8 +725,9 @@ export function App() {
 											<div>
 												<h2>Launch at sign-in</h2>
 												<p>
-													Open the dashboard after signing in to Windows.
-													Monitoring stays off.
+													{mac
+														? "Start FaceSentinel in the menu bar when you log in. If protection was on, it turns back on and must recognise you within 10 seconds."
+														: "Open the dashboard after signing in to Windows. Monitoring stays off."}
 												</p>
 											</div>
 											<button

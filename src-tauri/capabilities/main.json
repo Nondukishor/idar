@@ -23,6 +23,9 @@
   "allow-begin-enrollment",
   "allow-commit-enrollment",
   "allow-cancel-enrollment",
-  "allow-delete-enrollment"
+  "allow-delete-enrollment",
+  "allow-arm",
+  "allow-disarm",
+  "allow-resume-monitoring"
  ]
 }

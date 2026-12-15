@@ -353,3 +353,26 @@ Not run: the agent posted no keystroke, locked nothing and enabled no
 permission. A launch smoke test was skipped because the owner's own
 FaceSentinel instance was running and the single-instance guard handed
 off to it. The owner needs to run the steps in docs/macos.md.
+
+## Remembered protection and launch at login — 2026-12-16
+
+Protection, with its lock mode, is remembered in the settings file and
+turned back on at launch; only an authenticated turn-off or withdrawn
+consent forgets it. A failed restore is recorded, shown in the tray and
+opens the window with Try again and Turn off. Launch at login now works
+on macOS through a LaunchAgent and starts hidden. See
+[ADR 0012](docs/adr/0012-remembered-protection.md).
+
+Fixed: `arm`, `disarm` and `resume_monitoring` were missing from the
+command manifest and capability, so Tauri would have refused them in the
+real app. A new test keeps the three lists identical; removing one
+permission was confirmed to fail it.
+
+Checks: formatting, both Clippy targets, Windows cross-Clippy, 72 Rust
+tests (3 ignored), frontend lint, typecheck, 3 manifest and 18 UI tests,
+and the debug app build passed. The new build was launched with
+`--autostart` for 8 seconds: it started hidden, registered the session
+observers and stayed up; protection was not remembered, so nothing armed.
+
+Not run by the agent: turning protection on, a relaunch with protection
+remembered, toggling the login item, or logging out and in.
