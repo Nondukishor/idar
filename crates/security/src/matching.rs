@@ -41,13 +41,9 @@ impl Matcher {
     /// Best cosine over the enrolled samples. An invalid probe fails closed
     /// as Ambiguous, which never verifies and never counts as a stranger.
     pub fn identify(&self, probe: &Embedding) -> Identity {
-        let mut best = f32::NEG_INFINITY;
-        for t in &self.templates.0 {
-            match t.cosine(probe) {
-                Ok(s) if s.is_finite() => best = best.max(s),
-                _ => return Identity::Ambiguous,
-            }
-        }
+        let Ok(best) = super::evaluation::similarity(&self.templates, probe) else {
+            return Identity::Ambiguous;
+        };
         if best >= self.accept {
             Identity::Owner
         } else if best < self.reject {

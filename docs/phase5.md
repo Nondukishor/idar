@@ -2,7 +2,7 @@
 
 Live protection runs liveness inference when the owner installs the converted
 model and calibrated bands (see [macOS setup](macos.md#set-up-the-models)).
-Enrollment does not. Without them, Diagnostics shows liveness as unavailable.
+Mac enrollment also requires both files. Local builds use experimental bands.
 The Rust adapter implements one RGB model. It cannot establish camera trust,
 guarantee resistance to replay or replace Windows sign-in. There is no default
 production threshold. See [the design decision](adr/0006-liveness.md).
@@ -78,6 +78,7 @@ count consecutive frames of a single replay as independent trials.
 |---|---|
 | Trial | genuine, print, phone, tablet, virtual |
 | Lighting | normal, dim, bright, backlit |
+| Pose (optional) | front, left, right, up or down. Omitted poses group as unspecified. |
 | Score | finite number from 0 to 1, or unavailable |
 
 For an arithmetic smoke test only, use these fabricated scores and example cutoffs.
@@ -87,7 +88,7 @@ printf 'genuine normal 0.9\ngenuine normal unavailable\nprint bright 0.05\nphone
   cargo run --quiet -p fs-security --bin pad_report -- 0.2 0.8
 ```
 
-For each trial type and lighting group, the CSV shows counts and fractions.
+For each trial type, lighting and pose group, the CSV shows counts and fractions.
 Scores at or below the lower bound are spoof decisions. Scores at or above
 the upper bound are live decisions. Intermediate scores count as unavailable.
 

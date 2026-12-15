@@ -32,8 +32,8 @@ lighting, pose and glasses changes. Compare FP32 and INT8 under identical
 conditions. Record model digest, cohort sizes, sample rejection rates and
 genuine and impostor counts. Never commit scores tied to individuals.
 
-The offline Rust evaluation module scores each probe by the lowest cosine
-across the enrolled set. This is an experimental aggregation. Evaluate both
+The offline Rust evaluation module scores each probe by the highest cosine
+across the enrolled set, matching the live decision. Evaluate both
 classes across candidate thresholds, plot acceptance versus false acceptance
 and record false rejection. Freeze choices before testing held-out users.
 No calibrated acceptance, consistency or quality defaults are supplied.

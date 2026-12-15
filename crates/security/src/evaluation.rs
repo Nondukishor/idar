@@ -8,16 +8,15 @@ pub enum EvaluationError {
     MissingClass,
 }
 
-/// A candidate's lowest similarity to the enrolled samples. Evaluate this
-/// conservative aggregation on held-out data before considering production use.
+/// Best cosine across all enrolled samples, shared with live monitoring.
 pub fn similarity(set: &TemplateSet, probe: &Embedding) -> Result<f32, EvaluationError> {
     if !(MIN_SAMPLES..=MAX_SAMPLES).contains(&set.0.len()) || probe.version() != VERSION {
         return Err(EvaluationError::InvalidSet);
     }
-    set.0.iter().try_fold(1.0f32, |score, sample| {
+    set.0.iter().try_fold(f32::NEG_INFINITY, |score, sample| {
         sample
             .cosine(probe)
-            .map(|s| score.min(s))
+            .map(|s| score.max(s))
             .map_err(|_| EvaluationError::InvalidSet)
     })
 }
@@ -61,7 +60,11 @@ fn synthetic_metrics() {
     let mut set = TemplateSet(vec![e.clone(); MIN_SAMPLES]);
     assert!(similarity(&set, &e).unwrap() > 0.999);
     set.0[0] = Embedding::new(VERSION.into(), [-1.; 128]).unwrap();
-    assert!(similarity(&set, &e).unwrap() < -0.999);
+    assert!(similarity(&set, &e).unwrap() > 0.999);
+    let matcher = crate::matching::Matcher::new(set.clone(), 0.9, 0.5).unwrap();
+    assert_eq!(matcher.identify(&e), crate::Identity::Owner);
+    set.0[0] = Embedding::new("wrong-model".into(), [1.; 128]).unwrap();
+    assert!(similarity(&set, &e).is_err());
     set.0.clear();
     assert!(similarity(&set, &e).is_err());
 }

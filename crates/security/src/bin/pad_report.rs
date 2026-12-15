@@ -40,17 +40,21 @@ fn score(value: &str) -> Result<f32, String> {
         .filter(|v| (0.0..=1.0).contains(v))
         .ok_or_else(|| "Expected a finite probability in [0, 1]".into())
 }
-type Report = BTreeMap<(String, String), Totals>;
+type Report = BTreeMap<(String, String, String), Totals>;
 fn read(input: impl BufRead, bands: Bands) -> Result<Report, String> {
     let mut report = Report::new();
     for (i, line) in input.lines().enumerate() {
         let line = line.map_err(|_| "Failed to read trial data")?;
         let mut fields = line.split_ascii_whitespace();
         let invalid = || format!("Invalid presentation on line {}", i + 1);
-        let (Some(kind), Some(light), Some(value), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            return Err(invalid());
+        let (kind, light, pose, value) = match *fields.by_ref().collect::<Vec<_>>().as_slice() {
+            [kind, light, value] => (kind, light, "unspecified", value),
+            [kind, light, pose, value]
+                if matches!(pose, "front" | "left" | "right" | "up" | "down") =>
+            {
+                (kind, light, pose, value)
+            }
+            _ => return Err(invalid()),
         };
         if !matches!(kind, "genuine" | "print" | "phone" | "tablet" | "virtual")
             || !matches!(light, "normal" | "dim" | "bright" | "backlit")
@@ -63,11 +67,13 @@ fn read(input: impl BufRead, bands: Bands) -> Result<Report, String> {
             bands.classify(score(value).map_err(|_| invalid())?)
         };
         report
-            .entry((kind.into(), light.into()))
+            .entry((kind.into(), light.into(), pose.into()))
             .or_default()
             .add(verdict);
     }
-    if !report.keys().any(|(k, _)| k == "genuine") || !report.keys().any(|(k, _)| k != "genuine") {
+    if !report.keys().any(|(k, _, _)| k == "genuine")
+        || !report.keys().any(|(k, _, _)| k != "genuine")
+    {
         return Err("Require both genuine and attack trials".into());
     }
     Ok(report)
@@ -81,15 +87,15 @@ fn main() -> Result<(), String> {
     let bands = Bands::new(score(lo)?, score(hi)?).map_err(|_| "Require SPOOF_MAX < LIVE_MIN")?;
     let groups = read(io::stdin().lock(), bands)?;
     println!(
-        "kind,lighting,live,spoof,unavailable,metric,decided_error,nonresponse,fail_closed_error"
+        "kind,lighting,pose,live,spoof,unavailable,metric,decided_error,nonresponse,fail_closed_error"
     );
-    for ((kind, light), counts) in groups {
+    for ((kind, light, pose), counts) in groups {
         let genuine = kind == "genuine";
         let (error, nonresponse, operational) = counts.rates(genuine);
         let metric = if genuine { "BPCER" } else { "APCER" };
         let rate = error.map_or_else(|| "NA".into(), |v| format!("{v:.6}"));
         println!(
-            "{kind},{light},{},{},{},{metric},{rate},{nonresponse:.6},{operational:.6}",
+            "{kind},{light},{pose},{},{},{},{metric},{rate},{nonresponse:.6},{operational:.6}",
             counts.live, counts.spoof, counts.unavailable
         );
     }
@@ -106,11 +112,19 @@ mod tests {
     fn report_separates_attacks_lighting_and_nonresponses() {
         let r=parse("genuine normal 0.80\ngenuine normal 0.5\nprint dim 0.2\nprint dim 0.9\nphone dim unavailable\nprint bright 0.9").unwrap();
         assert_eq!(r.len(), 4);
-        let get = |k: &str, l: &str| r[&(k.into(), l.into())].rates(k == "genuine");
+        let get =
+            |k: &str, l: &str| r[&(k.into(), l.into(), "unspecified".into())].rates(k == "genuine");
         assert_eq!(get("genuine", "normal"), (Some(0.), 0.5, 0.5));
         assert_eq!(get("print", "dim"), (Some(0.5), 0., 0.5));
         assert_eq!(get("phone", "dim"), (None, 1., 0.));
         assert_eq!(get("print", "bright"), (Some(1.), 0., 1.));
+    }
+    #[test]
+    fn separates_pose() {
+        let r =
+            parse("genuine normal front 1\nprint dim left 0\nprint dim right unavailable").unwrap();
+        assert_eq!(r.len(), 3);
+        assert!(parse("genuine normal front 1\nprint dim fake 0").is_err());
     }
     #[test]
     fn incomplete_or_invalid_data_is_rejected() {
