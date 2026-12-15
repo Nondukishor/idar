@@ -110,7 +110,7 @@ impl Enrollment {
         }
         match liveness {
             Some(check) => {
-                if !matches!(check_live(check, &crop), Ok(true)) {
+                if !matches!(check.assess(frame, face), Ok(Liveness::Live)) {
                     return Err(EnrollmentError::Liveness);
                 }
             }
@@ -147,13 +147,6 @@ impl Enrollment {
         }
         Ok(self.samples)
     }
-}
-
-fn check_live(
-    check: &mut dyn LivenessDetector,
-    crop: &fs_face_engine::FaceCrop,
-) -> Result<bool, fs_face_engine::EngineError> {
-    Ok(matches!(check.assess(crop)?, Liveness::Live))
 }
 
 // Variance of the four-neighbor Laplacian on an aligned RGB crop.

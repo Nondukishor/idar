@@ -14,7 +14,7 @@ pub enum EngineError {
     InvalidModel,
     InvalidOutput,
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Liveness {
     Live,
     Spoof,
@@ -54,7 +54,7 @@ pub trait FaceRecognizer {
     fn embed(&mut self, aligned: &FaceCrop) -> Result<Embedding, EngineError>;
 }
 pub trait LivenessDetector {
-    fn assess(&mut self, crop: &FaceCrop) -> Result<Liveness, EngineError>;
+    fn assess(&mut self, frame: &Frame, face: &Face) -> Result<Liveness, EngineError>;
 }
 pub struct MockEngine {
     pub faces: Result<Vec<Face>, EngineError>,
@@ -72,7 +72,7 @@ impl FaceRecognizer for MockEngine {
     }
 }
 impl LivenessDetector for MockEngine {
-    fn assess(&mut self, _: &FaceCrop) -> Result<Liveness, EngineError> {
+    fn assess(&mut self, _: &Frame, _: &Face) -> Result<Liveness, EngineError> {
         self.liveness
     }
 }
@@ -85,6 +85,7 @@ fn validates_vectors() {
     let e = Embedding::new("mock".into(), [f32::MAX; 128]).unwrap();
     assert!((e.values().iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 1e-5);
 }
+pub mod minifas;
 mod model;
 pub mod sface;
 pub mod yunet;

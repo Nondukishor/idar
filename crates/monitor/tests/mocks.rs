@@ -27,7 +27,16 @@ fn synthetic_session() -> Result<(), EngineError> {
     };
     assert!(model.detect(&frame)?.is_empty());
     let crop = FaceCrop(frame);
-    assert!(model.assess(&crop)? == Liveness::Unavailable);
+    assert!(
+        model.assess(
+            &crop.0,
+            &Face {
+                bounds_xywh: [0., 0., 1., 1.],
+                confidence: 1.,
+                landmarks: [[0.; 2]; 5]
+            }
+        )? == Liveness::Unavailable
+    );
     let mut store = MockStore::default();
     assert!(matches!(store.load(), Err(StoreError::Missing)));
     store.save(&TemplateSet(vec![model.embed(&crop)?])).unwrap();
