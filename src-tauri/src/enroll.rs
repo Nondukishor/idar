@@ -152,6 +152,10 @@ pub struct Report {
 /// Otherwise, as in development, they live in the app data folder.
 pub(crate) fn model_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
     let bundled = app.path().resource_dir().ok().map(|d| d.join("models"));
+    #[cfg(target_os = "macos")]
+    if !cfg!(debug_assertions) {
+        return bundled;
+    }
     if let Some(dir) = bundled.filter(|d| d.join(DETECTOR).is_file()) {
         return Some(dir);
     }
@@ -204,7 +208,19 @@ mod live {
     }
     const BUSY: &str = "Enrollment state is unavailable. Restart FaceSentinel.";
 
-    /// Development gates only. They are not a calibrated security boundary.
+    #[cfg(target_os = "macos")]
+    fn quality() -> Quality {
+        let p = crate::mac::profile();
+        Quality {
+            min_confidence: p.enroll_confidence,
+            min_face_pixels: p.enroll_pixels,
+            min_pair_cosine: p.pair_cosine,
+            min_sharpness: p.sharpness,
+            max_age: Duration::from_millis(400),
+            require_liveness: true,
+        }
+    }
+    #[cfg(windows)]
     fn quality() -> Quality {
         Quality {
             min_confidence: 0.9,
@@ -270,7 +286,9 @@ mod live {
         let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
         // Verify the pinned models before asking the user for anything.
         let runtime = dir.join(RUNTIME);
-        let detector = YuNet::load(&runtime, &dir.join(DETECTOR), 0.9).map_err(|_| {
+        #[cfg(target_os = "macos")]
+        crate::mac::verify_runtime(&runtime)?;
+        let detector = YuNet::load(&runtime, &dir.join(DETECTOR), quality().min_confidence).map_err(|_| {
             "The detector or ONNX Runtime failed verification. Check the files and runtime version."
         })?;
         let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))

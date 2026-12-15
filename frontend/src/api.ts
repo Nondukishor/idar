@@ -86,6 +86,10 @@ export type Status = {
 	platform?: "windows" | "macos" | "other";
 	verification?: boolean;
 	startup: boolean | null;
+	legacyStartup?: boolean;
+	startupPending?: boolean;
+	recognitionProfile?: string;
+	distribution?: boolean;
 	cameraActive: boolean;
 	armed: boolean;
 	monitor?: Monitor | null;

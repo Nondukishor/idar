@@ -69,14 +69,18 @@ export function Enrollment({
 	busy,
 	done,
 	mac,
+	distribution,
 }: {
 	run: Run;
 	busy: boolean;
 	done: () => void;
 	mac: boolean;
+	distribution?: boolean;
 }) {
 	const store = mac
-		? "your login keychain"
+		? distribution
+			? "the data protection Keychain"
+			: "your login keychain"
 		: "a file encrypted for your Windows account";
 	const verifier = mac
 		? "Touch ID or your password"
@@ -148,7 +152,9 @@ export function Enrollment({
 	const caveat = (
 		<p className="banner">
 			{mac
-				? "Each sample must pass a liveness check. Thresholds are still experimental. Choose a camera in Settings if you have more than one."
+				? distribution
+					? "Each sample must pass a liveness check. Choose a camera in Settings if you have more than one."
+					: "Each sample must pass a liveness check. Thresholds are still experimental. Choose a camera in Settings if you have more than one."
 				: "Development build: the liveness check is off and thresholds are not calibrated. A photo or video of you might pass. Protection stays off."}
 		</p>
 	);

@@ -20,7 +20,11 @@ mod mac {
     pub const STORE_DELETE_FAILED: &str = "The keychain item could not be removed.";
 
     pub fn vault(_: &AppHandle) -> Result<Vault, &'static str> {
-        Ok(Vault::default())
+        Ok(if crate::mac::DISTRIBUTION {
+            Vault::data_protection()
+        } else {
+            Vault::default()
+        })
     }
     /// Posts the system Lock Screen shortcut. The OS notification confirms it.
     pub fn lock() -> Result<(), PlatformError> {

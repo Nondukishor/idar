@@ -1,6 +1,31 @@
 //! Serialize changes that must not race a camera start or an OS prompt.
+pub mod login;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const DISTRIBUTION: bool = env!("FS_DISTRIBUTION").as_bytes()[0] == b'1';
+pub fn profile() -> &'static crate::calibration::Profile {
+    static PROFILE: std::sync::OnceLock<crate::calibration::Profile> = std::sync::OnceLock::new();
+    PROFILE.get_or_init(|| {
+        crate::calibration::Profile::parse(
+            include_bytes!(concat!(env!("OUT_DIR"), "/profile.json")),
+            DISTRIBUTION,
+        )
+        .expect("build-validated recognition profile")
+    })
+}
+
+pub fn verify_runtime(path: &std::path::Path) -> Reply<()> {
+    if let Some(expected) = option_env!("FS_RUNTIME_DIGEST") {
+        let bytes = std::fs::read(path).map_err(|_| "The bundled ONNX Runtime is missing.")?;
+        if crate::calibration::digest(&bytes) != expected {
+            return Err("ONNX Runtime does not match this build. Reinstall FaceSentinel.");
+        }
+    } else if !cfg!(debug_assertions) {
+        return Err("This Mac build has no pinned runtime. Rebuild with the root Tauri script.");
+    }
+    Ok(())
+}
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 pub struct Transition(());

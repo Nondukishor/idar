@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(target_os = "macos")]
+mod calibration;
 mod demo;
 mod enroll;
 #[cfg(target_os = "macos")]
@@ -82,6 +84,14 @@ struct Status {
     /// The OS can verify the owner (Windows Hello / PIN, Touch ID / password).
     verification: bool,
     startup: Option<bool>,
+    #[cfg(target_os = "macos")]
+    legacy_startup: bool,
+    #[cfg(target_os = "macos")]
+    startup_pending: bool,
+    #[cfg(target_os = "macos")]
+    recognition_profile: &'static str,
+    #[cfg(target_os = "macos")]
+    distribution: bool,
     camera_active: bool,
     armed: bool,
     /// Live policy view while protection is on.
@@ -94,7 +104,9 @@ struct Status {
 
 #[tauri::command]
 async fn get_status(app: AppHandle) -> Reply<Status> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
+    let (startup, legacy_startup, startup_pending) = mac::login::view(&app);
+    #[cfg(windows)]
     let startup = app.autolaunch().is_enabled().ok();
     #[cfg(not(any(windows, target_os = "macos")))]
     let startup = None;
@@ -111,6 +123,14 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         },
         verification: cfg!(any(windows, target_os = "macos")),
         startup,
+        #[cfg(target_os = "macos")]
+        legacy_startup,
+        #[cfg(target_os = "macos")]
+        startup_pending,
+        #[cfg(target_os = "macos")]
+        recognition_profile: &mac::profile().revision,
+        #[cfg(target_os = "macos")]
+        distribution: mac::DISTRIBUTION,
         camera_active: live.as_ref().is_some_and(monitor::View::camera),
         armed: monitor::armed(&app),
         monitor: live,
@@ -276,22 +296,23 @@ async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
 }
 #[tauri::command]
 async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    let _guard = mac::transition()?;
     authorize(window.clone(), Operation::ChangeStartup).await?;
     #[cfg(any(windows, target_os = "macos"))]
     {
-        let manager = window.app_handle().autolaunch();
-        if enabled {
-            manager.enable()
-        } else {
-            manager.disable()
-        }
-        .map_err(|_| {
-            if cfg!(windows) {
-                "Windows could not update launch at sign-in."
+        #[cfg(target_os = "macos")]
+        mac::login::update(window.app_handle(), enabled)?;
+        #[cfg(windows)]
+        {
+            let manager = window.app_handle().autolaunch();
+            if enabled {
+                manager.enable()
             } else {
-                "macOS could not update the login item."
+                manager.disable()
             }
-        })?;
+            .map_err(|_| "Windows could not update launch at sign-in.")?;
+        }
         save(
             window.app_handle(),
             Change::Record(if enabled {
@@ -444,7 +465,7 @@ fn main() {
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
     #[cfg(any(windows, target_os = "macos"))]
     let autostart = tauri_plugin_autostart::Builder::new().arg(AUTOSTART);
-    // A per-user LaunchAgent works for unsigned development builds.
+    // Keep the old LaunchAgent accessible for authenticated migration and removal.
     #[cfg(target_os = "macos")]
     let autostart = autostart.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
     #[cfg(any(windows, target_os = "macos"))]
@@ -491,6 +512,7 @@ fn main() {
             {
                 let _ = window.hide();
             }
+            #[cfg(not(target_os = "macos"))]
             tauri::async_runtime::spawn(monitor::restore(app.handle().clone()));
             // Screen lock, unlock, sleep and wake confirm and reset protection.
             #[cfg(target_os = "macos")]
@@ -556,6 +578,9 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            // Even immediate restore failures need a ready tray and session observer.
+            #[cfg(target_os = "macos")]
+            tauri::async_runtime::spawn(monitor::restore(app.handle().clone()));
             Ok(())
         })
         .on_window_event(|window, event| {

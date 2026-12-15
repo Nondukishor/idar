@@ -33,6 +33,12 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
   const fetched = spawnSync(python, ["-I", "scripts/fetch_models.py", platform, "target/bundle-models"], { cwd: root, stdio: "inherit" });
   if (fetched.error) throw fetched.error;
   if (fetched.status !== 0) process.exit(fetched.status ?? 1);
+  if (platform.startsWith("macos-")) {
+    process.env.FS_MAC_STAGED_MODELS = root + "/target/bundle-models";
+    for (const name of ["FS_MAC_PROFILE", "FS_MAC_EVALUATION"]) {
+      if (process.env[name] && !process.env[name].startsWith("/")) process.env[name] = root + "/" + process.env[name];
+    }
+  }
   // Paths are relative to src-tauri, where the Tauri config lives.
   const resources = Object.fromEntries(
     readdirSync(`${root}/target/bundle-models`).map((f) => [`../target/bundle-models/${f}`, `models/${f}`]),

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "revision": "development-1",
+  "aggregation": "best-cosine",
+  "manifest_sha256": "37ef50d5efc328af3e16e8672208a01fda5e9ae30e4cd33f0908f992c19b8677",
+  "bands_sha256": "56d99c04fd74c6238aca5060d11df24caa16d75b639f7f7627a25fbcfbeb07f7",
+  "evaluation_sha256": null,
+  "accept": 0.363,
+  "reject": 0.25,
+  "detection": 0.6,
+  "monitor_confidence": 0.8,
+  "monitor_pixels": 64,
+  "enroll_confidence": 0.9,
+  "enroll_pixels": 96,
+  "pair_cosine": 0.5,
+  "sharpness": 15.0
+}

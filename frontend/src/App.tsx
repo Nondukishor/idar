@@ -435,10 +435,13 @@ export function App() {
 											</p>
 											{live && (
 												<p className="banner">
-													Development mode ·{" "}
-													{live.dryRun ? "Dry-run lock" : "Real lock"} ·
+													{status.distribution
+														? status.recognitionProfile
+														: "Development mode"}{" "}
+													· {live.dryRun ? "Dry-run lock" : "Real lock"} ·
 													Liveness {live.liveness ? "on" : "unavailable"} ·
-													Match threshold {live.threshold} (uncalibrated)
+													Match threshold {live.threshold}
+													{!status.distribution && " (uncalibrated)"}
 												</p>
 											)}
 											<div className="actions">
@@ -701,6 +704,7 @@ export function App() {
 													busy={busy}
 													done={() => navigate("Overview")}
 													mac={mac}
+													distribution={status.distribution}
 												/>
 											) : (
 												<>
@@ -769,30 +773,75 @@ export function App() {
 												<h2>Launch at sign-in</h2>
 												<p>
 													{mac
-														? "Start FaceSentinel in the menu bar when you log in. If protection was on, it turns back on and must recognise you within 10 seconds."
+														? "Start FaceSentinel in the menu bar when you log in. macOS may open the dashboard and ask you to approve the login item in System Settings. If protection was on, it turns back on and must recognise you within 10 seconds."
 														: "Start FaceSentinel in the notification area when you sign in. If protection was on, it turns back on and must recognise you within 10 seconds."}
 												</p>
+												{mac && status.startupPending && (
+													<p role="status">
+														Approve FaceSentinel in System Settings › General ›
+														Login Items. Return here to check the result.
+													</p>
+												)}
+												{mac && status.legacyStartup && (
+													<>
+														<p>
+															The previous login item is still installed. Verify
+															to move it to macOS Login Items. The previous item
+															stays in place until macOS confirms the change.
+														</p>
+														<button
+															type="button"
+															disabled={busy || status.startupPending}
+															onClick={() =>
+																run(async () => {
+																	try {
+																		await execute("set_startup", {
+																			enabled: true,
+																		});
+																		return "Login item migrated.";
+																	} catch (error) {
+																		await refresh();
+																		throw error;
+																	}
+																})
+															}
+														>
+															Verify and migrate login item
+														</button>
+													</>
+												)}
 											</div>
 											<button
 												type="button"
 												role="switch"
 												aria-label="Launch at sign-in"
-												aria-checked={status.startup === true}
+												aria-checked={
+													status.startup === true &&
+													(!status.startupPending ||
+														status.legacyStartup === true)
+												}
 												disabled={busy || status.startup === null}
 												onClick={() =>
 													run(async () => {
-														await execute("set_startup", {
-															enabled: !status.startup,
-														});
+														try {
+															await execute("set_startup", {
+																enabled: !status.startup,
+															});
+														} catch (error) {
+															if (mac) await refresh();
+															throw error;
+														}
 														return "Startup setting saved.";
 													})
 												}
 											>
-												{status.startup === null
-													? "Unavailable"
-													: status.startup
-														? "On"
-														: "Off"}
+												{status.startupPending
+													? "Remove pending item"
+													: status.startup === null
+														? "Unavailable"
+														: status.startup
+															? "On"
+															: "Off"}
 											</button>
 										</div>
 									</section>
@@ -886,8 +935,16 @@ export function App() {
 													? "Recorded"
 													: "Not granted",
 												"Camera stream": status.cameraActive ? "Active" : "Off",
+												...(mac && status.recognitionProfile
+													? {
+															"Recognition profile": status.recognitionProfile,
+															"Template storage": status.distribution
+																? "Data protection Keychain"
+																: "Login Keychain",
+														}
+													: {}),
 												"Recognition models": live
-													? `Loaded · match threshold ${live.threshold} (uncalibrated)`
+													? `Loaded · match threshold ${live.threshold}${status.distribution ? "" : " (uncalibrated)"}`
 													: "Not loaded",
 												"Passive liveness": !live
 													? "Unavailable in this build"

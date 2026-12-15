@@ -626,3 +626,25 @@ it("discards unfinished Mac enrollment when leaving Setup", async () => {
 	fireEvent.click(button("Settings"));
 	expect(ipc).toHaveBeenCalledWith("cancel_enrollment");
 });
+
+it("requires an explicit action to migrate the previous Mac login item", async () => {
+	ipc.mockResolvedValue({ ...mac, startup: true, legacyStartup: true });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	expect(ipc.mock.calls.map(([cmd]) => cmd)).not.toContain("set_startup");
+	ipc.mockRejectedValueOnce("Verification canceled");
+	fireEvent.click(button("Verify and migrate login item"));
+	await screen.findByText("Verification canceled");
+	expect(ipc).toHaveBeenCalledWith("set_startup", { enabled: true });
+	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+});
+
+it("shows pending Mac approval separately from active startup", async () => {
+	ipc.mockResolvedValue({ ...mac, startup: true, startupPending: true });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	screen.getByText(/Approve FaceSentinel in System Settings/);
+	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+});

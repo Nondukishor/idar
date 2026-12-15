@@ -54,7 +54,7 @@ pub async fn set_shield(window: WebviewWindow, prefs: ShieldPrefs, consent: bool
     }
     authorize(window.clone(), Operation::ConfigureShield).await?;
     #[cfg(target_os = "macos")]
-    fs_storage::MacVault::default()
+    crate::platform::vault(app)?
         .approve_shield(&prefs)
         .map_err(|_| "Could not save shield consent in Keychain. Verify and save again.")?;
     save(app, Change::Shield(prefs))

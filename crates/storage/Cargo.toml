@@ -29,7 +29,7 @@ fs-camera = { path = "../camera" }
 fs-platform = { path = "../platform" }
 fs-face-engine = { path = "../face-engine" }
 zeroize = "=1.9.2"
-security-framework = { version = "=3.7.0", default-features = false, features = ["OSX_10_14"] }
+security-framework = { version = "=3.7.0", default-features = false, features = ["OSX_10_15"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fs-camera = { path = "../camera" }

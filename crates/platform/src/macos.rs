@@ -40,6 +40,9 @@ impl Future for Reply {
 /// Completes the shown sentence "FaceSentinel is trying to …".
 fn reason(operation: Operation) -> String {
     match operation {
+        Operation::MigrateEnrollment => {
+            "move your existing face enrollment to the data protection Keychain".into()
+        }
         Operation::SelectCamera => "change the camera used for enrollment and protection".into(),
         Operation::BeginEnrollment => "start enrolling your face".into(),
         Operation::SaveEnrollment => "save or replace your enrolled face".into(),

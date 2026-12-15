@@ -62,7 +62,7 @@ mod live {
     use fs_platform::{PlatformError, ScreenLocker, SessionEvent};
     use fs_security::{
         State,
-        matching::{DEV_ACCEPT, Matcher},
+        matching::Matcher,
         policy::{Event, Profile, Reason, Settings, Status},
     };
     use fs_storage::{
@@ -84,6 +84,7 @@ mod live {
     /// A stalled capture or inference loop is treated as a failure after this.
     const WATCHDOG: Duration = Duration::from_secs(3);
     /// Detector score floor. Lower than the quality gate so bystanders count.
+    #[cfg(windows)]
     const DETECTION: f32 = 0.6;
 
     enum Command {
@@ -209,9 +210,11 @@ mod live {
         runtime: &Path,
         dir: &Path,
     ) -> Reply<Box<dyn LivenessDetector + Send>> {
-        let bands = std::fs::read_to_string(dir.join(BANDS))
-            .ok()
-            .and_then(|t| parse_bands(&t))
+        let text =
+            std::fs::read_to_string(dir.join(BANDS)).map_err(|_| "Cannot read liveness bands.")?;
+        #[cfg(target_os = "macos")]
+        crate::mac::profile().verify_bands(text.as_bytes())?;
+        let bands = parse_bands(&text)
             .ok_or("The liveness bands file is invalid. Expected SPOOF_MAX LIVE_MIN.")?;
         let model = MiniFas::load(runtime, &dir.join(LIVENESS), bands)
             .map_err(|_| "The liveness model failed verification against the manifest.")?;
@@ -281,12 +284,24 @@ mod live {
             return Err(NO_LIVENESS);
         }
         let vault = platform::vault(&app)?;
+        #[cfg(target_os="macos")]
+        vault.migrate_if_needed().await.map_err(|e| match e {
+            StoreError::Unauthorized=>"Enrollment migration canceled. Protection stays off. Retry when ready.",
+            StoreError::InvalidEnrollment|StoreError::Corrupt=>"Keychain enrollment is unreadable or conflicts with the existing item. Review Setup before replacing it.",
+            _=>"Could not verify the Keychain migration. Check Keychain access and retry. Protection stays off.",
+        })?;
         #[cfg(target_os = "macos")]
         let camera_app = app.clone();
         // Model checks, the template read and the camera prompt can block.
         let (engine, device, settings, shield) = tauri::async_runtime::spawn_blocking(move || {
             let runtime = dir.join(RUNTIME);
-            let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
+            #[cfg(target_os = "macos")]
+            crate::mac::verify_runtime(&runtime)?;
+            #[cfg(target_os = "macos")]
+            let detection = crate::mac::profile().detection;
+            #[cfg(windows)]
+            let detection = DETECTION;
+            let detector = YuNet::load(&runtime, &dir.join(DETECTOR), detection)
                 .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
             let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
                 .map_err(|_| "The recognition model failed verification against the manifest.")?;
@@ -310,7 +325,20 @@ mod live {
                 platform::lock_access()?;
             }
             let (templates, _) = vault.load().map_err(template_error)?;
-            let matcher = Matcher::development(templates).map_err(
+            #[cfg(target_os = "macos")]
+            let (matcher, gates) = {
+                let p = crate::mac::profile();
+                (
+                    Matcher::new(templates, p.accept, p.reject),
+                    Gates {
+                        min_confidence: p.monitor_confidence,
+                        min_face_pixels: p.monitor_pixels as f32,
+                    },
+                )
+            };
+            #[cfg(windows)]
+            let (matcher, gates) = (Matcher::development(templates), Gates::DEVELOPMENT);
+            let matcher = matcher.map_err(
                 |_| "The saved enrollment does not match this model. Replace it in Setup.",
             )?;
             native::request_access(Duration::from_secs(120))
@@ -323,7 +351,7 @@ mod live {
                 .and_then(|d| d.into_iter().next())
                 .map(|(id, _)| id)
                 .ok_or("No camera was found.")?;
-            let engine = Engine::new(detector, recognizer, liveness, matcher, Gates::DEVELOPMENT);
+            let engine = Engine::new(detector, recognizer, liveness, matcher, gates);
             Ok::<_, &'static str>((engine, device, settings, shield))
         })
         .await
@@ -414,6 +442,12 @@ mod live {
     /// silent: it is recorded, shown in the tray and the window opens.
     pub async fn restore(app: AppHandle) {
         let Ok(local) = crate::access(&app, DesktopStore::snapshot) else {
+            #[cfg(target_os = "macos")]
+            {
+                set_failure(&app, Some(crate::STORE_ERROR));
+                tray(&app, "Protection off · Settings unavailable");
+                crate::show(&app);
+            }
             return;
         };
         let Some(remembered) = local.protection else {
@@ -606,7 +640,10 @@ mod live {
             camera: armed.camera.load(Ordering::Acquire),
             dry_run: armed.dry_run,
             liveness: armed.liveness,
-            threshold: DEV_ACCEPT,
+            #[cfg(windows)]
+            threshold: fs_security::matching::DEV_ACCEPT,
+            #[cfg(target_os = "macos")]
+            threshold: crate::mac::profile().accept,
             last_owner_ms: armed
                 .beats
                 .owner
