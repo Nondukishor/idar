@@ -1,0 +1,8 @@
+[package]
+name="fs-storage"
+version.workspace=true
+edition.workspace=true
+publish.workspace=true
+
+[dependencies]
+fs-security = { path = "../security" }

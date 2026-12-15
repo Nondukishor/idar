@@ -1,0 +1,8 @@
+[package]
+name="fs-face-engine"
+version.workspace=true
+edition.workspace=true
+publish.workspace=true
+
+[dependencies]
+fs-camera = { path = "../camera" }

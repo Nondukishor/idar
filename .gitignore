@@ -1,0 +1,14 @@
+target/
+node_modules/
+dist/
+src-tauri/gen/
+.DS_Store
+.env*
+models/*
+!models/*.json
+*.onnx
+*.pth
+*.pem
+*.key
+*.mp4
+*.mov

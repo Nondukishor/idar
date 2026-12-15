@@ -1,0 +1,171 @@
+# FaceSentinel — Implementation Plan
+
+Status: proposed specification | Version: 0.1 | Target: Windows first, macOS/Linux later
+
+## 1. Product objective
+Build an offline desktop security application in Rust that continuously verifies the enrolled user's presence. When the owner leaves, is replaced, or the camera fails, request a native OS screen lock. When an additional face appears, optionally conceal configured sensitive applications. The app must never unlock the OS or bypass its authentication.
+
+## 2. Agent instructions (Codex / Claude Code)
+- Inspect the repository before editing; preserve existing work. If empty, scaffold the workspace below.
+- Implement one phase at a time, with small reviewable commits. Do not claim completion without running relevant tests. Record commands, outcomes, blockers and next steps in `PROGRESS.md`.
+- Maintain `plan.md` as the specification; record architectural deviations in `docs/adr/`. Ask before changing security policy or introducing network services.
+- Use stable Rust, pin compatible dependencies and commit Cargo.lock and frontend lockfile. Verify current crate APIs against their documentation; do not invent APIs.
+- Never commit biometric samples, credentials, real camera recordings or proprietary weights. Use synthetic fixtures and mocks in CI.
+- Do not disable OS security controls, use undocumented unlock mechanisms, or silently enable camera access. No telemetry by default.
+- At each phase run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, frontend lint/typecheck/tests where applicable. Run platform-specific checks on the target OS; report skipped tests honestly.
+
+## 3. Scope and priorities
+P0: enrollment with OS reauthentication, offline face detection and matching, native lock, camera failure handling, tray, startup opt-in, secure template storage, local event log, settings and recovery.
+P1: passive liveness, additional-person detection, adaptive inference, privacy shield for selected windows, meeting mode with explicit time limit.
+P2: macOS/Linux adapters, monitor-specific protection, enterprise policy, hardware-backed liveness. Behavioral biometrics and SDK are deferred; no keystroke content collection.
+
+## 4. Technology decisions
+| Layer | Choice |
+|---|---|
+| Core | Rust stable, Cargo workspace |
+| Desktop | Tauri 2, React, TypeScript, Vite |
+| Camera | nokhwa; native adapter fallback if needed |
+| ML | ort / ONNX Runtime CPU; evaluate tract only after parity tests |
+| Images/tensors | image, ndarray, nalgebra; no mandatory OpenCV runtime |
+| Concurrency | bounded channels, dedicated capture/inference workers; Tokio for orchestration where useful |
+| Serialization/errors | serde, thiserror, tracing |
+| Sensitive memory | zeroize where supported |
+| Windows | windows crate; LockWorkStation, session notifications, DPAPI |
+| macOS later | AVFoundation, Keychain, supported session-lock mechanism |
+| Linux later | V4L2/PipeWire, Secret Service, logind/desktop-specific lock integration |
+
+### Model manifest
+| Model | Role | Approximate size | Source |
+|---|---|---:|---|
+| YuNet | detection + 5 landmarks | 232 KB | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet |
+| SFace INT8 | 128-D identity embedding | 9.9 MB | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface |
+| MiniFASNet V2 | passive RGB liveness | 1.74 MB (variant dependent) | https://github.com/minivision-ai/Silent-Face-Anti-Spoofing |
+
+Approximate total 12 MB excludes runtime and app. YuNet MIT and SFace Apache-2.0 are expected upstream licenses; independently verify exact weights, redistribution rights, training-data restrictions and notices for every artifact, including MiniFASNet and any ONNX conversion. No release until resolved. Prefer reproducible conversion from upstream weights rather than arbitrary third-party binaries.
+
+Create `models/manifest.json` with model ID, upstream revision, source URL, SHA-256, byte count, license, input/output names/shapes, dtype, color order, normalization, crop/alignment, quantization and version. Pin and verify assets at build/package and load time. No silent model downloads or replacements. Inspect actual ONNX metadata and reference preprocessing; do not assume all variants share tensor contracts.
+
+## 5. Workspace
+```text
+facesentinel/
+  Cargo.toml
+  Cargo.lock
+  plan.md
+  PROGRESS.md
+  crates/
+    camera/          # capture, device lifecycle, frame metadata
+    face-engine/     # detector, alignment, embedding, liveness
+    security/        # enrollment, matching, policy, state machine
+    platform/        # native lock, session, secure storage, privacy adapters
+    storage/         # config, template persistence, event retention
+    monitor/         # worker orchestration, health checks
+  src-tauri/         # commands, events, tray, lifecycle
+  frontend/          # React + TypeScript UI
+  models/            # manifest, verified assets or fetch instructions
+  tests/fixtures/    # synthetic or licensed test assets
+  docs/adr/
+  scripts/
+  .github/workflows/
+```
+Keep ML and policy independent of Tauri. UI must not be the authority for authentication or locking. Run monitoring in the logged-in interactive user session; Windows services in session 0 cannot directly use LockWorkStation for that desktop.
+
+## 6. Core contracts
+Define typed interfaces (names illustrative; adapt to real APIs):
+```rust
+trait FaceDetector { fn detect(&mut self, frame: &Frame) -> Result<Vec<Face>, EngineError>; }
+trait FaceRecognizer { fn embed(&mut self, aligned: &FaceCrop) -> Result<Embedding, EngineError>; }
+trait LivenessDetector { fn assess(&mut self, crop: &FaceCrop) -> Result<Liveness, EngineError>; }
+trait ScreenLocker { fn request_lock(&self) -> Result<(), PlatformError>; }
+trait TemplateStore { fn load(&self) -> Result<TemplateSet, StoreError>; fn save(&self, templates: &TemplateSet) -> Result<(), StoreError>; }
+```
+`Frame` includes monotonic capture time, dimensions, pixel format and sequence number. `Face` includes bounding box, confidence and landmarks. `Embedding` is finite, normalized, versioned, and never logged. Observations include owner match, quality, liveness status, additional face count, freshness and worker health. Use explicit errors, no panics on external input. Inject clock, camera, model and OS adapters for deterministic tests.
+
+## 7. Enrollment and identity
+1. Install signed app normally; perform biometric enrollment at first launch, not inside privileged installer. Explain camera use and obtain consent.
+2. Require fresh OS-backed authentication through a supported platform mechanism before enrollment, replacement, deletion or disabling protection. Prototype and validate Windows reauthentication first; do not substitute an app checkbox or reusable success token. If unavailable, block protected changes and document the limitation.
+3. Capture 5–10 quality samples with natural pose/light variation; require one face, adequate size/sharpness and liveness where enabled. Reject invalid or ambiguous samples. Keep raw frames in memory only.
+4. Detect with YuNet, apply correct five-point similarity alignment for SFace (typically 112×112), run inference and L2-normalize embeddings. Validate exact preprocessing against upstream reference output.
+5. Store a bounded set of embeddings or validated centroid with model version and enrollment metadata, encrypted via per-user OS-backed storage. Write atomically with restrictive permissions. No automatic template adaptation in MVP.
+6. Compare normalized vectors using cosine similarity. Calibrate threshold for the exact quantized model on consented evaluation data; do not ship an arbitrary threshold as a proven security boundary. Use stricter acceptance for ambiguous/multiple matches; invalid embeddings fail closed.
+7. Provide recovery through OS authentication; never permanently lock a user out of their OS. No custom OS login or auto-unlock.
+
+## 8. Monitoring pipeline
+```mermaid
+flowchart TD
+ A[Camera capture] --> B[Fresh frame and quality checks]
+ B --> C[YuNet detection]
+ C --> D[Alignment and SFace identity]
+ C --> E[Additional face detection]
+ D --> F[Liveness and freshness checks]
+ E --> G[Security policy]
+ F --> G
+ G --> H[Continue monitoring]
+ G --> I[Privacy shield]
+ G --> J[Native OS lock]
+```
+Use bounded latest-frame queues (capacity 1–2), drop stale frames, never accumulate video. Load model sessions once. Cap inference threads to avoid CPU contention. Use monotonic time, not frame count, for security deadlines. Keep identity/liveness observations tied to the same tracked face; invalidate cached identity on track changes, occlusion, ambiguity or stale evidence. Never let an additional face inherit owner trust.
+
+Initial tuning targets: camera 15 FPS, detection 10 Hz, recognition 5–10 Hz, liveness 2–5 Hz. Adaptive rates may reduce work only within validated freshness deadlines. Target owner absence lock request within 500 ms under benchmark conditions; actual OS lock latency is separate. Offer strict and balanced profiles (e.g. 0.5 s and 1.5 s), clearly communicate trade-offs. No guarantee of instant lock under all conditions.
+
+## 9. Security state machine
+States: Disabled, Enrolling, Starting, Verified, Uncertain, Shielded, LockRequested, Locked, Fault, Paused.
+| Event | Action |
+|---|---|
+| Startup/resume with protection enabled | Require fresh verification within bounded startup deadline; lock on failure |
+| Fresh owner match and valid required liveness | Verified; continue monitoring |
+| No owner / poor quality / ambiguous identity | Uncertain; start or retain monotonic failure deadline; lock when expired |
+| Confident unknown replacement or confirmed spoof | Request lock immediately |
+| Additional face while owner verified | Shielded if enabled; otherwise follow configured policy |
+| Camera disconnect, stale stream, model failure | Request lock; log reason; no silent downgrade |
+| Lock request succeeds | Await OS session notification; stop camera only after confirmed lock |
+| Lock request fails / confirmation times out | Bounded retries, visible critical fault, log; never claim locked |
+| OS unlock | Reinitialize capture and require fresh owner verification |
+| Explicit authorized timed pause | Visible countdown, auto-resume; no indefinite pause by default |
+
+Serialize transitions through one policy worker. Lock requests idempotent; no timer reset from alternating failure reasons or stale matches. Watchdog detects capture/inference heartbeat failure; optional independent user-session supervisor in later phase. A killed process, administrator or compromised OS can defeat user-space monitoring; do not market as tamper-proof.
+
+## 10. Adaptive Privacy Shield (P1)
+Detect additional faces in webcam field of view; call this potential bystander detection, not proof of gaze or malicious intent. Do not identify or store bystander biometrics. Require a short configurable confirmation window; default to protecting configured apps or native lock in strict mode. Restore only after owner is freshly verified and bystander absence is stable.
+
+Windows MVP: enumerate supported top-level windows and match configured executable identity; prototype minimizing or opaque covering with explicit user consent. Do not inject into other processes. Track only windows changed by FaceSentinel; avoid restoring windows the user closed or manually changed. Handle multiple monitors, DPI, virtual desktops, full-screen apps, window recreation and elevated windows. If coverage cannot be guaranteed, fall back to native lock under strict policy. Overlays/minimization are best-effort visual privacy, not access control, and may not protect screenshots, screen sharing, thumbnails or remote sessions. Test these limitations; do not claim otherwise.
+
+Meeting mode: OS-authenticated opt-in, visible tray status, bounded expiration; may suppress bystander shielding but not owner-absence locking unless separately authorized and clearly disclosed.
+
+## 11. Liveness and threat model
+MiniFASNet is a passive RGB anti-spoofing signal, not hardware-backed Face ID. Evaluate print, phone/tablet replay, varied lighting and virtual camera input. Use model-specific crop scale, channel order and output interpretation; do not assume aligned recognition crop is appropriate. In strict mode unavailable/stale liveness causes lock after bounded deadline. In development mode explicitly label liveness unavailable; no silent fallback in release policy.
+
+Threats: opportunistic desk access, unknown replacement, photo/replay, camera failure, stale frames, unauthorized settings changes, model tampering. Out of scope: administrator/kernel compromise, sophisticated injection/deepfakes, physical hardware attacks, guaranteed protection against all spoofing. Virtual camera heuristics are not proof of trusted capture. Prefer hardware depth/IR support in future.
+
+## 12. Platform integration and storage
+Windows: call `windows::Win32::System::Shutdown::LockWorkStation` from interactive session, check actual return and observe WTS session lock/unlock notifications. Validate behavior on local console, RDP, sleep/resume and multiple sessions. Use DPAPI per-user protection for templates; never hardcode keys. Treat same-user malware as outside the protection boundary. Opt-in startup after login; tray close hides UI, explicit quit requires authorization while armed. Do not install privileged service until a reviewed need exists.
+
+Store versioned settings, encrypted templates, and bounded local event log under OS app data directory. Log timestamps, reason codes and state transitions only; no frames, embeddings, window titles or keystrokes. Default retention 30 days, configurable deletion/export. Corrupt/missing template while armed must not silently disable protection. Use atomic writes and schema migrations. No network permission by default; restrict Tauri capabilities, CSP and IPC commands; validate all input in Rust.
+
+## 13. UI and IPC
+Screens: onboarding/consent, enrollment wizard, dashboard, security settings, privacy app selection, activity history, diagnostics. Tray: current state, open dashboard, lock now, authenticated timed pause, authenticated quit. Show camera active, last verification freshness, protection status, failure reason and clear recovery guidance. Accessible keyboard navigation and screen reader labels; no live camera preview outside enrollment unless explicitly requested.
+
+Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_enrollment`, `commit_enrollment`, `get_settings`, `update_settings`, `arm`, `request_pause`, `lock_now`, `list_events`, `delete_events`, `reset_enrollment`. Sensitive commands require backend-enforced fresh OS authorization scoped to operation. Events: `status_changed`, `enrollment_progress`, `security_event`, `camera_health`. Never expose raw embeddings to frontend. Use typed DTOs and rate-limited events.
+
+## 14. Implementation phases and acceptance gates
+- [ ] **0 — Scaffold:** workspace, Tauri shell, CI, ADRs, model manifest schema, mocks. Gate: clean build and tests; no camera needed.
+- [ ] **1 — Camera + detection:** device selection, bounded capture, YuNet inference and NMS/landmarks. Gate: reference parity on licensed fixtures; disconnect/stale-frame tests; capture latency measured.
+- [ ] **2 — Recognition + enrollment:** alignment, SFace, similarity, quality gates, secure storage, OS reauth spike. Gate: reference embedding parity, genuine/impostor evaluation, encrypted roundtrip, unauthorized changes rejected. Do not enable real armed mode until OS auth and recovery work.
+- [ ] **3 — Policy + native lock:** deterministic state machine, deadlines, native Windows lock, session notifications. Gate: mocked transition tests plus opt-in manual Windows tests; absence, replacement, disconnect, suspend/resume and lock failure covered. Never lock CI host.
+- [ ] **4 — Desktop MVP:** dashboard, tray, settings, consent, startup, activity and recovery. Gate: end-to-end onboarding and lock demo; UI closure does not stop monitoring; protected settings require reauth.
+- [ ] **5 — Liveness:** reproducible model conversion/verification, passive liveness, spoof evaluation. Gate: publish measured error rates and limitations; strict mode fails closed.
+- [ ] **6 — Privacy shield:** multi-face policy, app selection, supported window concealment, timed meeting mode. Gate: additional-face scenarios, restoration and failure fallback tests across monitor layouts.
+- [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
+- [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
+
+## 15. Test and benchmark matrix
+Unit: normalization, cosine, NMS, alignment, malformed tensors, NaN handling, policy transitions, monotonic deadlines, config migrations, retention.
+Integration: mock camera/model/store/locker; stale/reordered frames, worker panic, disconnect, lock retry, corrupt model hash, corrupt template, multiple faces, owner returns during uncertainty, pause expiry, sleep/resume.
+ML evaluation: consented subject-disjoint calibration/test sets; report false acceptance/rejection, ROC, lighting/pose/glasses variation, liveness APCER/BPCER by attack type. Compare INT8 vs FP32 before selecting threshold. Never use real biometric samples in public CI.
+Manual OS: lock/unlock, camera permissions, webcam busy, virtual camera, multi-monitor, RDP, startup, standard user, installer and uninstall. Use explicit test mode for actual lock tests.
+Performance: measure capture-to-decision and decision-to-confirmed-lock separately (p50/p95/p99), CPU, RSS, battery impact and false locks per hour. Record hardware, OS, model hash, resolution and sampling rates. Initial aspirational targets: p95 absence-to-lock-request <=500 ms in strict mode, background engine RSS <=100 MB, average CPU <=5% on documented reference hardware. Include UI/runtime footprint separately. Adjust targets only with evidence and document trade-offs.
+
+## 16. Packaging and release
+Bundle verified ONNX assets and required runtime, include third-party notices and SBOM. Use signed Windows installer and signed update artifacts; no unsigned automatic updates. Test model/runtime compatibility and rollback. Audit dependencies with cargo audit/deny and frontend equivalent. Provide privacy policy, consent, deletion, limitations and supported hardware. Uninstall removes startup registration and offers explicit template/event deletion. No production security claims before testing and review.
+
+## 17. First task for coding agents
+Read this file, inspect repository, and implement Phase 0 only. Create the Cargo workspace and minimal Tauri 2 + React/TypeScript shell, typed domain interfaces, mock adapters, CI and PROGRESS.md. Do not download unverified weights, activate real camera monitoring, or invoke actual screen locking yet. Run available checks and report files changed, test results, blockers, assumptions and the next Phase 1 task. If the repository already contains a scaffold, adapt rather than overwrite it.
