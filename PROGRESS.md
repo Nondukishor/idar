@@ -123,3 +123,37 @@ Phase 1 hardware checks and Phase 2 OS verification, storage, recovery
 and calibration remain open. The worker consumes backend observations and
 emits lifecycle callbacks. No live inference routing, user-facing critical
 alert, tray countdown or durable event log is connected.
+
+# Phase 4 — 2026-12-16 — in progress
+
+Added the dashboard, consent and OS verification flow, profile and Windows
+startup controls, tray and single-instance handling, local activity management,
+diagnostics, recovery guidance and policy simulation. See [desktop guide](docs/phase4.md)
+and [decision record](docs/adr/0005-desktop.md). The shell now exposes an
+explicit manual Windows lock action. Automatic protection is disabled.
+
+## Verification
+
+- Passed `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace`, plus the locked all-feature variants. 34 Rust
+  tests passed. The two opt-in model parity checks were skipped this phase.
+- The Windows build initially lacked llvm-rc on PATH. With Homebrew LLVM on
+  PATH, `cargo clippy --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings`
+  passed. This is cross-target checking only.
+- `npm --prefix frontend ci`, lint, typecheck, tests and Vite build passed.
+  Two manifest checks and five isolated React tests passed with mocked IPC.
+- Matched the JS API to Tauri 2.12.5 after a CLI mismatch. Built a debug
+  executable and a local macOS debug bundle with
+  `npm --prefix frontend run desktop -- build --debug --bundles app --config '{"bundle":{"active":true}}'`.
+  Launching the development binary created the local settings file and an
+  app-opened entry. The test process was stopped. No consent, startup,
+  camera, Windows authentication or lock action was performed.
+
+## Remaining gate
+
+Computer Use was not approved for FaceSentinel and the browser preview
+was declined. No visual review or native tray interaction was completed.
+Next validate the desktop checklist on Windows, including authorization
+denials, startup reversal, lock confirmation and recovery. Live enrollment,
+monitoring, authenticated armed quit and pause, and the end-to-end demo
+remain gated by earlier checks. No hosted CI run or release packaging.
