@@ -8,6 +8,9 @@ use nokhwa::{
 };
 use std::time::Instant;
 
+/// Identifies a camera between `devices` and `Device::open`.
+pub type DeviceId = CameraIndex;
+
 const BACKEND: ApiBackend = ApiBackend::MediaFoundation;
 const FORMAT: FrameFormat = FrameFormat::MJPEG;
 

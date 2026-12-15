@@ -157,7 +157,7 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (updated after the macOS live pipeline)
+### Status — 2026-12-16 (updated after timed pause and the macOS disk image script)
 Legend: [x] done · [ ] still open. Details in `PROGRESS.md`; decisions in `docs/adr/`.
 
 Phase 0 is the only phase gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. macOS (Phase 8, brought forward) now runs real protection end to end in code, but the owner has not yet exercised it on hardware. What is left:
@@ -168,7 +168,7 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
   - [x] Live pipeline in the app: camera → YuNet → SFace → matcher → policy worker, adaptive cadence, watchdog (macOS, ADR 0010).
   - [x] Real lock in the live pipeline on macOS, confirmed by OS lock notifications (ADR 0011).
   - [x] IPC allowlist covers every command, with a test that keeps handlers, manifest and capability identical (ADR 0012).
-  - [ ] Windows in-app enrollment and arming with `WindowsLocker` and WTS confirmation.
+  - [ ] Windows in-app enrollment and arming with `WindowsLocker` and WTS confirmation: code in place (ADR 0013), type-checked for Windows from macOS only; needs an owner run on Windows hardware.
   - [ ] Remove development-only shortcuts before any release: `allow_unavailable_liveness` (refused in release builds already), the uncalibrated 0.363/0.25 match thresholds and the monitoring quality gates (`Gates::DEVELOPMENT`).
 - **1 — Camera + detection**
   - [ ] Windows hardware capture probe: latency, disconnect, permission denial, webcam busy.
@@ -179,7 +179,7 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
 - **3 — Policy + native lock**
   - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
   - [x] Critical fault surfaced in dashboard and tray and recorded in the event log (macOS).
-  - [x] Authenticated timed pause with tray countdown (macOS): tray Pause protection › 5/10/15 minutes after Touch ID or password; camera off while paused; menu bar countdown; auto-resume or Resume now re-verifies; paused/resumed recorded. Windows still unwired; not yet exercised by the owner.
+  - [x] Authenticated timed pause with tray countdown (macOS and Windows): tray Pause protection › 5/10/15 minutes after Touch ID/password or Windows Hello; camera off while paused; countdown in tray; auto-resume or Resume now re-verifies; paused/resumed recorded. Not yet exercised by the owner on either OS.
   - [ ] Event log records only codes (on/off, lock requested/failed, dry-run lock, fault); per-transition reasons are shown live but not persisted.
 - **4 — Desktop MVP**
   - [ ] Visual review and native tray interaction (not done by the agent).
@@ -207,6 +207,7 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
   - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item, pinned ONNX Runtime dylib.
+  - [ ] Local unsigned disk image: `pnpm run tauri build -- --bundles dmg` from the root (root `package.json`, `scripts/tauri.mjs`, `src-tauri/tauri.macos.conf.json`; Tauri build hooks now run from the repository root). No `.dmg` produced yet: the last attempt left only `bundle_dmg.sh` and a 458-byte `FaceSentinel.icns` in `target/release/bundle/dmg/`; check the icon source and rerun.
   - [ ] Agent-verified view of the enrollment preview/face box and live dashboard.
   - [ ] Linux feasibility review and adapters (V4L2/PipeWire, Secret Service, logind lock) — not started.
 

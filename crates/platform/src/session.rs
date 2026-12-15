@@ -76,3 +76,98 @@ fn current_session_only() {
         Some(SessionEvent::Suspend)
     );
 }
+
+/// Watch this session's lock, unlock, sleep and wake for the life of the
+/// process. A hidden top-level window on its own thread receives the WTS
+/// notifications and power broadcasts (message-only windows miss the latter).
+pub fn observe(callback: impl Fn(SessionEvent) + Send + 'static) -> Result<(), PlatformError> {
+    use std::{cell::RefCell, sync::mpsc};
+    use windows::{Win32::System::LibraryLoader::GetModuleHandleW, core::w};
+    type Handler = Box<dyn Fn(u32, WPARAM, LPARAM)>;
+    thread_local! {
+        static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
+    }
+    unsafe extern "system" fn procedure(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT {
+        // Power broadcasts are sent, not posted: they arrive here from
+        // inside GetMessageW, so handle them now rather than after dispatch.
+        if matches!(msg, WM_WTSSESSION_CHANGE | WM_POWERBROADCAST) {
+            HANDLER.with(|h| {
+                if let Some(handler) = h.borrow().as_ref() {
+                    handler(msg, w, l)
+                }
+            });
+        }
+        unsafe { DefWindowProcW(hwnd, msg, w, l) }
+    }
+    let (ready, started) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("facesentinel-session".into())
+        .spawn(move || {
+            // SAFETY: plain window creation on this thread with a static class
+            // name and a procedure that only touches thread-local state.
+            let hwnd = unsafe {
+                let Ok(module) = GetModuleHandleW(None) else {
+                    let _ = ready.send(Err(PlatformError::Unsupported));
+                    return;
+                };
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(procedure),
+                    hInstance: module.into(),
+                    lpszClassName: w!("FaceSentinelSession"),
+                    ..Default::default()
+                };
+                if RegisterClassW(&class) == 0 {
+                    let _ = ready.send(Err(PlatformError::Unsupported));
+                    return;
+                }
+                CreateWindowExW(
+                    Default::default(),
+                    class.lpszClassName,
+                    w!("FaceSentinel session"),
+                    WS_OVERLAPPED,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    Some(class.hInstance),
+                    None,
+                )
+            };
+            let Ok(hwnd) = hwnd else {
+                let _ = ready.send(Err(PlatformError::Unsupported));
+                return;
+            };
+            let registration = match SessionRegistration::register(hwnd) {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = ready.send(Err(e));
+                    return;
+                }
+            };
+            let session = registration.session;
+            HANDLER.with(|h| {
+                *h.borrow_mut() = Some(Box::new(move |m, w, l| {
+                    if let Some(event) = decode(session, m, w, l) {
+                        callback(event)
+                    }
+                }))
+            });
+            let _ = ready.send(Ok(()));
+            let mut msg = MSG::default();
+            // SAFETY: a standard message loop for the window this thread owns.
+            // The registration lives as long as the loop, i.e. the process.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                unsafe { DispatchMessageW(&msg) };
+            }
+            drop(registration);
+        })
+        .map_err(|_| PlatformError::Unsupported)?;
+    started.recv().unwrap_or(Err(PlatformError::Unsupported))
+}

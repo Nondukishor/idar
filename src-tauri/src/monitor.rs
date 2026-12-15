@@ -1,7 +1,8 @@
 //! Live protection: camera, face models, policy worker and watchdog.
 //!
-//! macOS only in this build. A lock request posts the system Lock Screen
-//! shortcut and is confirmed only by the OS lock notification. In dry-run
+//! macOS and Windows. A lock request posts the system Lock Screen shortcut
+//! (macOS) or calls `LockWorkStation` (Windows), and is confirmed only by the
+//! OS lock notification. In dry-run
 //! mode it instead records an event and is confirmed as a simulated session
 //! lock, so nothing is locked. Liveness is unavailable and
 //! accepted only through the policy's development flag, which release
@@ -40,12 +41,13 @@ impl View {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub use mac::*;
-#[cfg(target_os = "macos")]
-mod mac {
+#[cfg(any(windows, target_os = "macos"))]
+pub use live::*;
+#[cfg(any(windows, target_os = "macos"))]
+mod live {
     use super::*;
     use crate::enroll::{DETECTOR, RECOGNIZER, RUNTIME, missing, model_dir};
+    use crate::platform::{self, DeviceId};
     use fs_camera::{CameraError, Frame, Stream, native};
     use fs_face_engine::{sface::SFace, yunet::YuNet};
     use fs_monitor::{
@@ -54,16 +56,14 @@ mod mac {
         pipeline::{Beats, Engine, Frames, Gates, run},
         watchdog::{Supervisor, Watchdog},
     };
-    use fs_platform::{
-        MacLocker, MacVerifier, PlatformError, ScreenLocker, SessionEvent, macos_session,
-    };
+    use fs_platform::{PlatformError, ScreenLocker, SessionEvent};
     use fs_security::{
         State,
         matching::{DEV_ACCEPT, Matcher},
         policy::{Event, Profile, Reason, Settings, Status},
     };
     use fs_storage::{
-        MacVault, StoreError,
+        StoreError,
         desktop::{Change, Code, DesktopStore, Profile as Preference, Remembered},
     };
     use std::{
@@ -122,7 +122,7 @@ mod mac {
                     .send(Command::DryRunLock)
                     .map_err(|_| PlatformError::RequestFailed),
                 Self::Real(tx) => {
-                    let result = MacLocker.request_lock();
+                    let result = platform::lock();
                     let _ = tx.send(Command::Requested(result.is_ok()));
                     result
                 }
@@ -213,31 +213,29 @@ mod mac {
             return Err("Model files are missing. See Setup › Enrollment.");
         }
         let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
-        // Model checks, the keychain read and the camera prompt can block.
+        let vault = platform::vault(&app)?;
+        // Model checks, the template read and the camera prompt can block.
         let (engine, device) = tauri::async_runtime::spawn_blocking(move || {
-            if !dry_run && !macos_session::can_lock() {
-                macos_session::request_lock_access();
-                return Err(
-                    "FaceSentinel needs permission to lock your Mac. Allow it in System Settings › Privacy & Security › Accessibility, then turn on protection again. Or choose dry run.",
-                );
+            if !dry_run {
+                platform::lock_access()?;
             }
             let runtime = dir.join(RUNTIME);
             let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
                 .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
             let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
                 .map_err(|_| "The recognition model failed verification against the manifest.")?;
-            let (templates, _) = MacVault::default().load().map_err(|e| match e {
+            let (templates, _) = vault.load().map_err(|e| match e {
                 StoreError::Missing => "Enroll your face before turning on protection.",
                 StoreError::Corrupt | StoreError::InvalidEnrollment => {
                     "The saved enrollment is unreadable. Replace it in Setup."
                 }
-                _ => "The keychain did not release the enrollment. Allow access and try again.",
+                _ => platform::STORE_LOCKED,
             })?;
-            let matcher = Matcher::development(templates)
-                .map_err(|_| "The saved enrollment does not match this model. Replace it in Setup.")?;
-            native::request_access(Duration::from_secs(120)).map_err(|_| {
-                "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera."
-            })?;
+            let matcher = Matcher::development(templates).map_err(
+                |_| "The saved enrollment does not match this model. Replace it in Setup.",
+            )?;
+            native::request_access(Duration::from_secs(120))
+                .map_err(|_| platform::CAMERA_DENIED)?;
             let device = native::devices()
                 .ok()
                 .and_then(|d| d.into_iter().next())
@@ -274,7 +272,7 @@ mod mac {
             .spawn(origin, worker.clone(), move || {
                 // The policy thread can no longer be trusted to act: lock directly.
                 if !dry_run {
-                    let _ = MacLocker.request_lock();
+                    let _ = platform::lock();
                 }
                 let _ = alarm.send(Command::Watchdog);
             })
@@ -413,7 +411,7 @@ mod mac {
             return Err(not_verified);
         }
         worker
-            .request_pause(&MacVerifier, Duration::from_secs(minutes * 60))
+            .request_pause(&crate::authorizer(app), Duration::from_secs(minutes * 60))
             .await
             .map_err(|e| match e {
                 fs_monitor::WorkerError::Unauthorized => CANCELED,
@@ -523,7 +521,7 @@ mod mac {
     struct Controller {
         app: AppHandle,
         origin: Instant,
-        device: String,
+        device: DeviceId,
         max_age: Duration,
         freshness: Duration,
         engine: Shared,
@@ -680,9 +678,9 @@ mod mac {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use other::*;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod other {
     use super::*;
     use fs_storage::desktop::Profile as Preference;
@@ -694,7 +692,7 @@ mod other {
         false
     }
     pub async fn arm(_: AppHandle, _: bool, _: Preference, _: bool) -> Reply<()> {
-        Err("Live protection is available on macOS in this build.")
+        Err("Live protection is available on macOS and Windows.")
     }
     pub fn disarm(_: &AppHandle, _: bool) -> Reply<()> {
         Ok(())

@@ -1,6 +1,7 @@
-//! Face enrollment on macOS. Each protected step asks for Touch ID or the
-//! account password. Frames stay in memory on the capture thread and the
-//! candidate templates are written only to the login keychain.
+//! Face enrollment on macOS and Windows. Each protected step asks for Touch
+//! ID or the password, or Windows Hello / PIN. Frames stay in memory on the
+//! capture thread. The candidate templates are written only to the login
+//! keychain (macOS) or a DPAPI-encrypted per-user file (Windows).
 use serde::Serialize;
 use tauri::{
     AppHandle, Manager,
@@ -12,13 +13,13 @@ use tauri::{
 pub type Preview = Channel<InvokeResponseBody>;
 
 /// At most this many face boxes are sent with a preview frame.
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_BOXES: usize = 8;
 
 /// Downscale RGB to at most 320 px wide RGBA. Layout, little-endian:
 /// width u16, height u16, box count u8, then per box x, y, w, h as u16 in
 /// preview pixels, then the RGBA pixels.
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 fn preview_bytes(frame: &fs_camera::Frame, faces: &[fs_face_engine::Face]) -> Option<Vec<u8>> {
     frame.validate().ok()?;
     let step = (frame.width / 320).max(1) as usize;
@@ -121,7 +122,7 @@ pub(crate) const RECOGNIZER: &str = "face_recognition_sface_2021dec_int8.onnx";
 
 #[derive(Clone, Copy, Serialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub enum Phase {
     #[default]
     Idle,
@@ -157,15 +158,16 @@ pub(crate) fn missing(app: &AppHandle) -> Vec<&'static str> {
         .collect()
 }
 
-#[cfg(target_os = "macos")]
-pub use mac::*;
-#[cfg(target_os = "macos")]
-mod mac {
+#[cfg(any(windows, target_os = "macos"))]
+pub use live::*;
+#[cfg(any(windows, target_os = "macos"))]
+mod live {
     use super::*;
+    use crate::platform::{self, Candidate};
     use fs_camera::{CameraError, native};
     use fs_face_engine::{FaceDetector, sface::SFace, yunet::YuNet};
     use fs_security::{EnrollmentError, Quality};
-    use fs_storage::{MacEnrollment, MacVault, StoreError};
+    use fs_storage::StoreError;
     use std::{
         sync::{
             Arc, Mutex,
@@ -179,7 +181,7 @@ mod mac {
         phase: Phase,
         samples: u8,
         hint: Option<&'static str>,
-        candidate: Option<MacEnrollment>,
+        candidate: Option<Candidate>,
     }
     #[derive(Default)]
     pub struct Enroller {
@@ -216,7 +218,7 @@ mod mac {
         let s = state.shared.lock().map_err(|_| BUSY)?;
         Ok(Report {
             supported: true,
-            enrolled: MacVault::default().enrolled().ok(),
+            enrolled: platform::vault(app).ok().and_then(|v| v.enrolled().ok()),
             model_dir: model_dir(app).map(|d| d.display().to_string()),
             missing: missing(app),
             phase: s.phase,
@@ -249,7 +251,7 @@ mod mac {
         })?;
         let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
             .map_err(|_| "The recognition model failed verification against the manifest.")?;
-        let candidate = MacVault::default()
+        let candidate = platform::vault(&app)?
             .begin(quality())
             .await
             .map_err(|e| match e {
@@ -276,7 +278,7 @@ mod mac {
     fn capture(
         shared: Arc<Mutex<Shared>>,
         cancel: Arc<AtomicBool>,
-        mut candidate: MacEnrollment,
+        mut candidate: Candidate,
         mut detector: YuNet,
         mut recognizer: SFace,
         preview: Preview,
@@ -293,9 +295,7 @@ mod mac {
             })
         };
         if native::request_access(Duration::from_secs(120)).is_err() {
-            return fail(
-                "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera.",
-            );
+            return fail(platform::CAMERA_DENIED);
         }
         let Some(index) = native::devices()
             .ok()
@@ -334,11 +334,7 @@ mod mac {
                 Err(CameraError::InvalidFrame) => {
                     return fail("The camera delivered frames in an unexpected format.");
                 }
-                Err(CameraError::PermissionDenied) => {
-                    return fail(
-                        "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera.",
-                    );
-                }
+                Err(CameraError::PermissionDenied) => return fail(platform::CAMERA_DENIED),
                 Err(_) => return fail("The camera disconnected or is in use by another app."),
             };
             // About 15 previews per second. A closed window just drops them.
@@ -401,7 +397,7 @@ mod mac {
             StoreError::Unauthorized => {
                 "Verification was canceled or unsuccessful. The samples were discarded and nothing was saved."
             }
-            _ => "The keychain refused the enrollment. Nothing was saved.",
+            _ => platform::STORE_REFUSED,
         })
     }
 
@@ -415,20 +411,20 @@ mod mac {
         Ok(())
     }
 
-    pub async fn delete() -> Reply<()> {
-        MacVault::default().delete().await.map_err(|e| match e {
+    pub async fn delete(app: &AppHandle) -> Reply<()> {
+        platform::vault(app)?.delete().await.map_err(|e| match e {
             StoreError::Unauthorized => "Verification was canceled or unsuccessful.",
-            _ => "The keychain item could not be removed.",
+            _ => platform::STORE_DELETE_FAILED,
         })
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use other::*;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod other {
     use super::*;
-    const UNSUPPORTED: &str = "Enrollment in the app is available on macOS in this build.";
+    const UNSUPPORTED: &str = "Enrollment in the app is available on macOS and Windows.";
     #[derive(Default)]
     pub struct Enroller {
         _unsupported: (),
@@ -454,7 +450,7 @@ mod other {
     pub fn cancel(_: &AppHandle) -> Reply<()> {
         Ok(())
     }
-    pub async fn delete() -> Reply<()> {
+    pub async fn delete(_: &AppHandle) -> Reply<()> {
         Err(UNSUPPORTED)
     }
 }

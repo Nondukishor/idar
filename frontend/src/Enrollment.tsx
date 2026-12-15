@@ -60,16 +60,25 @@ function draw(canvas: HTMLCanvasElement | null, data: unknown) {
 	for (const [x, y, bw, bh] of frame.boxes) ctx.strokeRect(x, y, bw, bh);
 }
 
-/** macOS enrollment. Every protected step asks for Touch ID or the password. */
+/**
+ * Enrollment on macOS or Windows. Every protected step asks for Touch ID or
+ * the password, or Windows Hello / PIN.
+ */
 export function Enrollment({
 	run,
 	busy,
 	done,
+	mac,
 }: {
 	run: Run;
 	busy: boolean;
 	done: () => void;
+	mac: boolean;
 }) {
+	const store = mac
+		? "your login keychain"
+		: "a file encrypted for your Windows account";
+	const verifier = mac ? "Touch ID or your password" : "Windows Hello or your PIN";
 	const [report, set] = useState<Report>();
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const load = useCallback(async () => {
@@ -201,8 +210,8 @@ export function Enrollment({
 				<h2>Save your enrollment</h2>
 				<p>
 					{report.samples} samples were collected and the camera is off. Saving
-					stores the face templates in your login keychain, and it asks you to
-					verify again.
+					stores the face templates in {store}, and it asks you to verify
+					again.
 				</p>
 				{caveat}
 				<div className="actions">
@@ -211,10 +220,7 @@ export function Enrollment({
 						className="primary"
 						disabled={busy}
 						onClick={() =>
-							act(
-								"commit_enrollment",
-								"Enrollment saved to your login keychain.",
-							)
+							act("commit_enrollment", `Enrollment saved to ${store}.`)
 						}
 					>
 						Verify and save
@@ -242,8 +248,8 @@ export function Enrollment({
 			)}
 			<p>
 				{report.enrolled
-					? "Templates for one face are stored in your login keychain on this Mac. Replacing or deleting them requires Touch ID or your password."
-					: `After you verify with Touch ID or your password, FaceSentinel turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
+					? `Templates for one face are stored in ${store} on this computer. Replacing or deleting them requires ${verifier}.`
+					: `After you verify with ${verifier}, FaceSentinel turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
 			</p>
 			{caveat}
 			<div className="actions">
@@ -260,7 +266,7 @@ export function Enrollment({
 						type="button"
 						disabled={busy}
 						onClick={() =>
-							act("delete_enrollment", "Enrollment deleted from your keychain.")
+							act("delete_enrollment", "Enrollment deleted.")
 						}
 					>
 						<Trash2 />

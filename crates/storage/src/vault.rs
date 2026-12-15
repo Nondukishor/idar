@@ -3,7 +3,7 @@ use super::{
     TemplateSet,
     protected::{self, Backend},
 };
-use fs_platform::{Operation, WindowsVerifier};
+use fs_platform::{Authorizer, Operation};
 use fs_security::{Enrollment, Quality};
 use std::{
     fs::{self, File},
@@ -33,31 +33,44 @@ use windows::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+/// Templates encrypted with DPAPI for the current user in a file only that
+/// user can open. `authorize` shows Windows Hello for each protected change;
+/// the desktop app runs it on the window's UI thread.
+#[derive(Clone)]
 pub struct WindowsVault {
     path: PathBuf,
-    verifier: WindowsVerifier,
+    authorize: Authorizer,
 }
 impl WindowsVault {
     /// Pass a trusted per-user app data directory from the desktop backend.
-    pub fn new(directory: &Path, verifier: WindowsVerifier) -> Result<Self, StoreError> {
+    pub fn new(directory: &Path, authorize: Authorizer) -> Result<Self, StoreError> {
         if !directory.is_absolute() {
             return Err(Unavailable);
         }
         fs::create_dir_all(directory).map_err(|_| Unavailable)?;
         Ok(Self {
             path: directory.join("templates.dpapi"),
-            verifier,
+            authorize,
         })
     }
-    pub async fn begin(&mut self, quality: Quality) -> Result<WindowsEnrollment<'_>, StoreError> {
-        let candidate = protected::begin(self, quality).await?;
+    /// Requires fresh Windows verification before any frame is collected.
+    pub async fn begin(self, quality: Quality) -> Result<WindowsEnrollment, StoreError> {
+        let candidate = protected::begin(&self, quality).await?;
         Ok(WindowsEnrollment {
             vault: self,
             candidate,
         })
     }
-    pub async fn delete(&mut self) -> Result<(), StoreError> {
-        protected::delete(self).await
+    pub async fn delete(self) -> Result<(), StoreError> {
+        protected::delete(&self).await
+    }
+    /// Checks only that the file exists. Reads and decrypts nothing.
+    pub fn enrolled(&self) -> Result<bool, StoreError> {
+        match fs::metadata(&self.path) {
+            Ok(m) => Ok(m.is_file()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(Unavailable),
+        }
     }
     pub fn load(&self) -> Result<(TemplateSet, u64), StoreError> {
         let mut data = Vec::new();
@@ -80,7 +93,7 @@ impl WindowsVault {
 }
 impl Backend for WindowsVault {
     async fn authenticate(&self, op: Operation) -> Result<(), StoreError> {
-        self.verifier.verify(op).await.map_err(|_| Unauthorized)
+        (self.authorize)(op).await.map_err(|_| Unauthorized)
     }
     fn persist(&self, set: &TemplateSet) -> Result<(), StoreError> {
         let now = SystemTime::now()
@@ -91,7 +104,10 @@ impl Backend for WindowsVault {
         atomic_write(&self.path, &crypt(&mut clear, true)?)
     }
     fn remove(&self) -> Result<(), StoreError> {
-        fs::remove_file(&self.path).map_err(|_| Unavailable)
+        match fs::remove_file(&self.path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Unavailable),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -192,11 +208,11 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
 
 /// A candidate cannot be attached to a different vault or committed twice.
 /// Dropping it cancels without writing.
-pub struct WindowsEnrollment<'a> {
-    vault: &'a mut WindowsVault,
+pub struct WindowsEnrollment {
+    vault: WindowsVault,
     candidate: Enrollment,
 }
-impl WindowsEnrollment<'_> {
+impl WindowsEnrollment {
     pub fn collect(
         &mut self,
         frame: &fs_camera::Frame,
@@ -208,8 +224,9 @@ impl WindowsEnrollment<'_> {
         self.candidate
             .collect(frame, now, detector, recognizer, liveness)
     }
+    /// Requires a second fresh check before anything is written.
     pub async fn commit(self) -> Result<(), StoreError> {
-        protected::commit(self.vault, self.candidate).await
+        protected::commit(&self.vault, self.candidate).await
     }
 }
 

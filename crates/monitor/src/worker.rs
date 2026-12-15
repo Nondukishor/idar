@@ -248,51 +248,34 @@ impl Worker {
             SessionEvent::Resume => Event::Resume,
         })
     }
-    #[cfg(windows)]
+    /// Verifies the owner for this exact meeting before the policy sees it.
     pub async fn request_meeting(
         &self,
-        verifier: &fs_platform::WindowsVerifier,
+        authorize: &fs_platform::Authorizer,
         minutes: u16,
     ) -> Result<(), WorkerError> {
         let duration = Duration::from_secs(u64::from(minutes) * 60);
         if duration.is_zero() || duration > fs_security::policy::MAX_MEETING {
             return Err(WorkerError::Configuration);
         }
-        verifier
-            .verify(fs_platform::Operation::Meeting(duration))
+        authorize(fs_platform::Operation::Meeting(duration))
             .await
             .map_err(|_| WorkerError::Unauthorized)?;
         self.tx
             .send(Event::AuthorizedMeeting(duration))
             .map_err(|_| WorkerError::Stopped)
     }
-    #[cfg(windows)]
+    /// Verifies the owner for this exact pause before the policy sees it.
+    /// The policy still refuses it unless the owner is verified.
     pub async fn request_pause(
         &self,
-        verifier: &fs_platform::WindowsVerifier,
-        duration: Duration,
-    ) -> Result<(), WorkerError> {
-        verifier
-            .verify(fs_platform::Operation::Pause(duration))
-            .await
-            .map_err(|_| WorkerError::Unauthorized)?;
-        self.tx
-            .send(Event::AuthorizedPause(duration))
-            .map_err(|_| WorkerError::Stopped)
-    }
-    /// Shows the Touch ID or password prompt for this exact pause before the
-    /// policy sees it. The policy still refuses it unless the owner is verified.
-    #[cfg(target_os = "macos")]
-    pub async fn request_pause(
-        &self,
-        verifier: &fs_platform::MacVerifier,
+        authorize: &fs_platform::Authorizer,
         duration: Duration,
     ) -> Result<(), WorkerError> {
         if duration.is_zero() {
             return Err(WorkerError::Configuration);
         }
-        verifier
-            .verify(fs_platform::Operation::Pause(duration))
+        authorize(fs_platform::Operation::Pause(duration))
             .await
             .map_err(|_| WorkerError::Unauthorized)?;
         self.tx

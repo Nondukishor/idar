@@ -63,6 +63,9 @@ pub fn request_access(timeout: Duration) -> Result<(), CameraError> {
 }
 
 /// The system default video camera, as (unique ID, name).
+/// Identifies a camera between `devices` and `Device::open`.
+pub type DeviceId = String;
+
 pub fn devices() -> Result<Vec<(String, String)>, CameraError> {
     // SAFETY: valid media type constant.
     let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(video()?) };

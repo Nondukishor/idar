@@ -49,7 +49,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("requires explicit consent and stops after verification", async () => {
+it("requires explicit consent and verification before Windows enrollment", async () => {
+	const report = {
+		supported: true,
+		enrolled: false,
+		modelDir: "C:\\models",
+		missing: [],
+		phase: "idle",
+		samples: 0,
+		target: 7,
+		hint: null,
+	};
+	ipc.mockImplementation(async (name: string) =>
+		name === "enrollment_status" ? report : base,
+	);
 	render(<App />);
 	fireEvent.click(await screen.findByText("Start setup"));
 	expect(button("Continue").disabled).toBe(true);
@@ -59,13 +72,16 @@ it("requires explicit consent and stops after verification", async () => {
 	await screen.findByText("Review consent");
 	expect(ipc).toHaveBeenCalledWith("set_consent", { enabled: true });
 	fireEvent.click(button("Verify with Windows"));
-	await screen.findByText("Enrollment is unavailable");
+	await screen.findByText("Enroll your face");
+	expect(screen.getByText(/verify with Windows Hello or your PIN/)).toBeTruthy();
+	// Nothing touches the camera until the owner starts enrollment.
 	expect(ipc.mock.calls.map(([name]) => name)).toEqual([
 		"get_status",
 		"set_consent",
 		"get_status",
 		"test_verification",
 		"get_status",
+		"enrollment_status",
 	]);
 });
 it("keeps simulation separate from manual locking", async () => {
@@ -415,4 +431,32 @@ it("lets macOS change launch at login", async () => {
 	fireEvent.click(toggle);
 	await screen.findByText("Startup setting saved.");
 	expect(ipc).toHaveBeenCalledWith("set_startup", { enabled: true });
+});
+it("shows the pause countdown and resumes early on Windows", async () => {
+	const paused = {
+		...base,
+		platform: "windows",
+		verification: true,
+		armed: true,
+		cameraActive: false,
+		local: { ...base.local, consent: true },
+		monitor: {
+			state: "paused",
+			reason: null,
+			camera: false,
+			dryRun: false,
+			liveness: false,
+			threshold: 0.363,
+			lastOwnerMs: 1000,
+			pauseSeconds: 245,
+		},
+	};
+	ipc.mockReset().mockImplementation(async (name: string) =>
+		name === "get_status" ? paused : null,
+	);
+	render(<App />);
+	await screen.findByText("Paused · 4:05 left");
+	fireEvent.click(button("Resume now"));
+	await screen.findByText(/Monitoring resumed/);
+	expect(ipc).toHaveBeenCalledWith("resume_monitoring", undefined);
 });

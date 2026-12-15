@@ -2,6 +2,8 @@
 mod demo;
 mod enroll;
 mod monitor;
+#[cfg(any(windows, target_os = "macos"))]
+mod platform;
 mod shield;
 
 use fs_platform::Operation;
@@ -155,6 +157,25 @@ async fn authorize(_: WebviewWindow, _: Operation) -> Reply<()> {
     Err("This action requires operating system verification.")
 }
 
+/// The same verification as `authorize`, for code that holds no window:
+/// the vault and the policy worker. On Windows the prompt is still started
+/// on the main window's UI thread.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub fn authorizer(app: &AppHandle) -> fs_platform::Authorizer {
+    let app = app.clone();
+    std::sync::Arc::new(move |op| {
+        let app = app.clone();
+        Box::pin(async move {
+            let window = app
+                .get_webview_window("main")
+                .ok_or(fs_platform::PlatformError::Unsupported)?;
+            authorize(window, op)
+                .await
+                .map_err(|_| fs_platform::PlatformError::RequestFailed)
+        })
+    })
+}
+
 #[tauri::command]
 async fn test_verification(window: WebviewWindow) -> Reply<()> {
     authorize(window, Operation::TestVerification).await
@@ -185,7 +206,7 @@ async fn delete_enrollment(app: AppHandle) -> Reply<()> {
     if monitor::armed(&app) {
         return Err("Turn off protection before deleting your enrollment.");
     }
-    enroll::delete().await?;
+    enroll::delete(&app).await?;
     save(&app, Change::Record(Code::EnrollmentDeleted))
 }
 #[tauri::command]
@@ -344,6 +365,9 @@ fn quit(app: &AppHandle) {
 /// A canceled prompt changes nothing. Any other refusal opens the window,
 /// where the dashboard shows the current state.
 fn pause(app: &AppHandle, minutes: u64) {
+    // Windows Hello parents its dialog to the main window.
+    #[cfg(windows)]
+    show(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = monitor::pause(&app, minutes).await
@@ -417,6 +441,11 @@ fn main() {
             {
                 let handle = app.handle().clone();
                 fs_platform::macos_session::observe(move |event| monitor::session(&handle, event));
+            }
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                platform::observe(move |event| monitor::session(&handle, event));
             }
             let open = item("open", "Open FaceSentinel", true)?;
             let lock = item("lock", "Lock now", cfg!(any(windows, target_os = "macos")))?;

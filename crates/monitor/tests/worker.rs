@@ -322,3 +322,52 @@ fn watchdog_locks_directly_when_policy_thread_hangs() {
     assert_eq!(worker.try_submit(Event::Tick), Err(WorkerError::Busy));
     drop(release);
 }
+
+/// Polls a future that never waits on I/O. The fake authorizers are ready at once.
+fn now<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    match f
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("fake authorizer must be ready"),
+    }
+}
+#[test]
+fn pause_needs_scoped_verification_and_a_verified_owner() {
+    use fs_platform::{Authorizer, Operation};
+    use std::sync::{Arc, Mutex};
+    let (worker, rx) = start(false, 10000);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let fake = |granted: bool| -> Authorizer {
+        let asked = asked.clone();
+        Arc::new(move |op| {
+            asked.lock().unwrap().push(op);
+            Box::pin(std::future::ready(if granted {
+                Ok(())
+            } else {
+                Err(PlatformError::RequestFailed)
+            }))
+        })
+    };
+    let d = Duration::from_millis(200);
+    assert_eq!(
+        now(worker.request_pause(&fake(true), Duration::ZERO)),
+        Err(WorkerError::Configuration)
+    );
+    assert_eq!(
+        now(worker.request_pause(&fake(false), d)),
+        Err(WorkerError::Unauthorized)
+    );
+    // Granted, but nobody has been verified yet: the policy ignores it.
+    assert_eq!(now(worker.request_pause(&fake(true), d)), Ok(()));
+    assert_eq!(*asked.lock().unwrap(), vec![Operation::Pause(d); 2]);
+    worker.submit(Event::Tick).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        worker.history().last().unwrap().status.state,
+        State::Starting
+    );
+    assert!(rx.try_recv().is_err());
+}

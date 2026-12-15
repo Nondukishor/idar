@@ -22,6 +22,15 @@ impl ScreenLocker for MockLocker {
     }
 }
 
+/// A pending owner verification for one operation.
+pub type Verification =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), PlatformError>> + Send>>;
+/// Starts an operation-scoped owner verification (Touch ID / password,
+/// Windows Hello / PIN). The caller decides which thread shows the prompt:
+/// Windows needs the owning window's UI thread. Every call must prompt
+/// afresh; implementations never reuse an earlier answer.
+pub type Authorizer = std::sync::Arc<dyn Fn(Operation) -> Verification + Send + Sync>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Operation {
     BeginEnrollment,
@@ -120,7 +129,7 @@ pub enum SessionEvent {
 #[cfg(windows)]
 mod session;
 #[cfg(windows)]
-pub use session::{SessionRegistration, WindowsLocker};
+pub use session::{SessionRegistration, WindowsLocker, observe as observe_windows_session};
 
 pub mod shield;
 

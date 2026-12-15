@@ -105,7 +105,10 @@ const ago = (ms: number | null | undefined) =>
 				: `${Math.round(ms / 60_000)} min ago`;
 
 /** Headline and explanation for the live protection state. */
-function describe(m: LiveMonitor): { title: string; text: string } {
+function describe(
+	m: LiveMonitor,
+	os: string,
+): { title: string; text: string } {
 	const why = m.reason ? reasons[m.reason] ?? m.reason : "";
 	switch (m.state) {
 		case "starting":
@@ -116,7 +119,7 @@ function describe(m: LiveMonitor): { title: string; text: string } {
 		case "verified":
 			return {
 				title: "Protection is on",
-				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the menu bar icon."
+				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the tray icon menu."
 			};
 		case "uncertain":
 			return {
@@ -133,11 +136,11 @@ function describe(m: LiveMonitor): { title: string; text: string } {
 			return m.state === "locked"
 				? {
 						title: "Locked",
-						text: `${why} Sign in to macOS to unlock. FaceSentinel verifies you again afterwards. If this page still shows Locked after you signed in, choose Resume monitoring.`,
+						text: `${why} Sign in to ${os} to unlock. FaceSentinel verifies you again afterwards. If this page still shows Locked after you signed in, choose Resume monitoring.`,
 					}
 				: {
 						title: "Locking",
-						text: `${why} Waiting for macOS to confirm the lock.`,
+						text: `${why} Waiting for ${os} to confirm the lock.`,
 					};
 		case "paused": {
 			const left = m.pauseSeconds ?? 0;
@@ -220,6 +223,9 @@ export function App() {
 	const local = status?.local;
 	const windows = status?.windows === true;
 	const mac = status?.platform === "macos";
+	/** Live protection and enrollment run on macOS and Windows. */
+	const native = mac || windows;
+	const os = mac ? "macOS" : "Windows";
 	const verifier = mac ? "Touch ID or your password" : "Windows";
 	const strict = local?.profile === "strict";
 	const unavailable = busy || !desktop;
@@ -400,12 +406,14 @@ export function App() {
 												<i />
 												Protection status
 											</div>
-											<h2>{live ? describe(live).title : "Protection is off"}</h2>
+											<h2>{live ? describe(live, os).title : "Protection is off"}</h2>
 											<p>
 												{live
-													? describe(live).text
+													? describe(live, os).text
 													: mac
 														? "Turn on protection to watch for you with the camera. Your Mac locks when you step away. The first time, macOS asks you to allow FaceSentinel under Accessibility so it can lock the screen."
+														: windows
+															? "Turn on protection to watch for you with the camera. Windows locks your session when you step away."
 														: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
 											</p>
 											{live && (
@@ -445,7 +453,7 @@ export function App() {
 													</>
 												) : (
 													<>
-														{mac && (
+														{native && (
 															<>
 																<button
 																	type="button"
@@ -469,7 +477,7 @@ export function App() {
 														)}
 														<button
 															type="button"
-															className={mac ? "ghost" : "mint"}
+															className={native ? "ghost" : "mint"}
 															onClick={() => navigate("Setup")}
 														>
 															{local.consent ? "Continue setup" : "Start setup"}
@@ -667,11 +675,12 @@ export function App() {
 											</>
 										)}
 										{step === 2 &&
-											(mac ? (
+											(native ? (
 												<Enrollment
 													run={run}
 													busy={busy}
 													done={() => navigate("Overview")}
+													mac={mac}
 												/>
 											) : (
 												<>
@@ -738,7 +747,7 @@ export function App() {
 												<p>
 													{mac
 														? "Start FaceSentinel in the menu bar when you log in. If protection was on, it turns back on and must recognise you within 10 seconds."
-														: "Open the dashboard after signing in to Windows. Monitoring stays off."}
+														: "Start FaceSentinel in the notification area when you sign in. If protection was on, it turns back on and must recognise you within 10 seconds."}
 												</p>
 											</div>
 											<button
@@ -908,9 +917,9 @@ export function App() {
 									</p>
 									<h3>Camera and enrollment</h3>
 									<p>
-										You can withdraw consent in Setup. No face templates can be
-										created or removed through this build. Do not delete the app
-										data folder to recover access.
+										You can withdraw consent in Setup, and delete your enrollment
+										there after verification. Do not delete the app data folder
+										to recover access.
 									</p>
 									<button type="button" onClick={() => navigate("Setup")}>
 										Review setup
