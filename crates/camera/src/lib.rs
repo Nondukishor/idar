@@ -17,6 +17,10 @@ pub enum CameraError {
     Disconnected,
     PermissionDenied,
     InvalidFrame,
+    Stale,
+    OutOfOrder,
+    Timeout,
+    Unavailable,
 }
 pub trait Camera {
     fn capture(&mut self) -> Result<Frame, CameraError>;
@@ -26,5 +30,22 @@ pub struct MockCamera(pub VecDeque<Result<Frame, CameraError>>);
 impl Camera for MockCamera {
     fn capture(&mut self) -> Result<Frame, CameraError> {
         self.0.pop_front().unwrap_or(Err(CameraError::Disconnected))
+    }
+}
+
+mod stream;
+pub use stream::*;
+#[cfg(feature = "native")]
+pub mod native;
+
+impl Frame {
+    pub fn validate(&self) -> Result<(), CameraError> {
+        let size = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|n| n.checked_mul(3));
+        if self.pixels.is_empty() || size != Some(self.pixels.len()) {
+            return Err(CameraError::InvalidFrame);
+        }
+        Ok(())
     }
 }

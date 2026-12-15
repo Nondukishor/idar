@@ -12,3 +12,6 @@ models/*
 *.key
 *.mp4
 *.mov
+*.bgr
+*.rgb
+*.yuv

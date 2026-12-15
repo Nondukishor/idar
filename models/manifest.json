@@ -1,1 +1,140 @@
-{ "schemaVersion": 1, "models": [] }
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "yunet",
+      "version": "2023mar",
+      "upstreamRevision": "48b10fa505aeb51fbd127fc60a5c660040e823b7",
+      "sourceUrl": "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "bytes": 232589,
+      "license": "MIT",
+      "inputs": [
+        {
+          "name": "input",
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "dtype": "float32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "cls_8",
+          "shape": [
+            1,
+            6400,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "cls_16",
+          "shape": [
+            1,
+            1600,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "cls_32",
+          "shape": [
+            1,
+            400,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "obj_8",
+          "shape": [
+            1,
+            6400,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "obj_16",
+          "shape": [
+            1,
+            1600,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "obj_32",
+          "shape": [
+            1,
+            400,
+            1
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bbox_8",
+          "shape": [
+            1,
+            6400,
+            4
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bbox_16",
+          "shape": [
+            1,
+            1600,
+            4
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bbox_32",
+          "shape": [
+            1,
+            400,
+            4
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "kps_8",
+          "shape": [
+            1,
+            6400,
+            10
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "kps_16",
+          "shape": [
+            1,
+            1600,
+            10
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "kps_32",
+          "shape": [
+            1,
+            400,
+            10
+          ],
+          "dtype": "float32"
+        }
+      ],
+      "colorOrder": "BGR",
+      "normalization": "NCHW raw 0..255, no mean subtraction",
+      "cropAlignment": "Aspect preserving nearest resize, zero pad right and bottom to 640x640",
+      "quantization": "none"
+    }
+  ]
+}

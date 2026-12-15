@@ -5,9 +5,9 @@ import schema from "../../models/manifest.schema.json" with { type: "json" };
 import manifest from "../../models/manifest.json" with { type: "json" };
 
 const valid = new Ajv().compile(schema);
-test("checked-in manifest is valid and includes no weights", () => {
+test("checked-in manifest pins YuNet metadata", () => {
 	assert.ok(valid(manifest));
-	assert.deepEqual(manifest.models, []);
+	assert.deepEqual(manifest.models.map((m) => m.id), ["yunet"]);
 });
 test("require digest and tensor metadata", () => {
 	const tensor = { name: "test", shape: [1, 3], dtype: "float32" };

@@ -11,6 +11,8 @@ pub enum EngineError {
     Unavailable,
     MalformedInput,
     InvalidEmbedding,
+    InvalidModel,
+    InvalidOutput,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Liveness {
@@ -83,3 +85,4 @@ fn validates_vectors() {
     let e = Embedding::new("mock".into(), [f32::MAX; 128]).unwrap();
     assert!((e.values().iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 1e-5);
 }
+pub mod yunet;
