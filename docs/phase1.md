@@ -20,7 +20,7 @@ opencv-python-headless (tested with OpenCV 5.1.0). From the repository root in a
 export FS_MODEL FS_RUNTIME
 export FS_FIXTURE="$(mktemp -d)"
 python3 scripts/yunet_reference.py "$FS_MODEL" "$FS_FIXTURE"
-cargo test --release -p fs-face-engine --test parity -- --ignored --nocapture
+cargo test --release -p fs-face-engine --test parity -- opencv_parity --ignored --nocapture
 ```
 
 The generator writes only synthetic pixels and reference arrays to FS_FIXTURE.

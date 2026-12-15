@@ -5,8 +5,7 @@ use super::{
 };
 use fs_camera::{Frame, PixelFormat};
 use ort::{session::Session, value::Tensor};
-use sha2::{Digest, Sha256};
-use std::{io::Read, path::Path};
+use std::path::Path;
 
 const SIDE: usize = 640;
 const AREA: usize = SIDE * SIDE;
@@ -16,18 +15,7 @@ pub struct YuNet {
 }
 
 pub fn verify(bytes: &[u8]) -> Result<(), EngineError> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../models/manifest.json"))
-            .map_err(|_| InvalidModel)?;
-    let model = &manifest["models"][0];
-    if model["id"] != "yunet"
-        || model["version"] != "2023mar"
-        || model["bytes"] != bytes.len()
-        || model["sha256"] != format!("{:x}", Sha256::digest(bytes))
-    {
-        return Err(InvalidModel);
-    }
-    Ok(())
+    super::model::verify(bytes, "yunet", "2023mar")
 }
 impl YuNet {
     /// The runtime is native executable code. Supply a trusted absolute path.
@@ -35,21 +23,7 @@ impl YuNet {
         if !runtime.is_absolute() || !(0.0..=1.).contains(&threshold) {
             return Err(MalformedInput);
         }
-        let mut bytes = Vec::new();
-        std::fs::File::open(model)
-            .and_then(|f| f.take(232590).read_to_end(&mut bytes))
-            .map_err(|_| InvalidModel)?;
-        verify(&bytes)?;
-        let env = ort::init_from(runtime)
-            .map_err(|_| Unavailable)?
-            .build()
-            .map_err(|_| Unavailable)?;
-        let session = Session::builder(&env)
-            .map_err(|_| Unavailable)?
-            .with_intra_threads(2)
-            .map_err(|_| Unavailable)?
-            .commit_from_memory(&bytes)
-            .map_err(|_| InvalidModel)?;
+        let session = super::model::load(runtime, model, "yunet", "2023mar", 232589)?;
         Ok(Self { session, threshold })
     }
 }

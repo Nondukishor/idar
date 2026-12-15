@@ -85,4 +85,26 @@ fn validates_vectors() {
     let e = Embedding::new("mock".into(), [f32::MAX; 128]).unwrap();
     assert!((e.values().iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 1e-5);
 }
+mod model;
+pub mod sface;
 pub mod yunet;
+
+impl Drop for Embedding {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.values)
+    }
+}
+impl Embedding {
+    pub fn cosine(&self, other: &Self) -> Result<f32, EngineError> {
+        if self.version != other.version {
+            return Err(EngineError::InvalidEmbedding);
+        }
+        Ok(self
+            .values
+            .iter()
+            .zip(other.values.iter())
+            .map(|(&x, &y)| f64::from(x) * f64::from(y))
+            .sum::<f64>()
+            .clamp(-1., 1.) as f32)
+    }
+}

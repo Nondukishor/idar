@@ -8,6 +8,7 @@ publish.workspace=true
 fs-camera = { path = "../camera" }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std","load-dynamic","api-20"] }
 sha2 = "0.10"
+zeroize = "=1.9.2"
 serde_json = "1"
 
 [features]
