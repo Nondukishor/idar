@@ -23,7 +23,7 @@ impl TemplateStore for MockStore {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 mod protected;
 #[cfg(windows)]
 mod vault;
@@ -34,3 +34,7 @@ pub mod desktop;
 mod keychain;
 #[cfg(target_os = "macos")]
 pub use keychain::{MacEnrollment, MacVault};
+#[cfg(target_os = "linux")]
+mod secret_service;
+#[cfg(target_os = "linux")]
+pub use secret_service::{LinuxEnrollment, LinuxVault};

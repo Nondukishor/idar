@@ -1198,6 +1198,7 @@ dependencies = [
  "objc2-local-authentication",
  "windows",
  "windows-future",
+ "zbus",
 ]
 
 [[package]]
@@ -1221,6 +1222,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "windows",
+ "zbus",
  "zeroize",
 ]
 

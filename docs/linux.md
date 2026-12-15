@@ -1,7 +1,7 @@
 # Linux feasibility review
 
-Status: review only, 2026-12-16. No Linux adapter exists. Nothing here was run
-on Linux; every point below needs checking on each desktop before it is
+Status: review 2026-12-16; adapters started, see
+[ADR 0014](adr/0014-linux-adapters.md). Nothing here was run on Linux; every point below needs checking on each desktop before it is
 claimed as supported (plan §14, Phase 8 gate).
 
 ## Summary

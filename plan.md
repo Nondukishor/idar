@@ -157,7 +157,7 @@ Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_en
 - [ ] **7 — Optimization/release:** adaptive inference, watchdog, signed installer, dependency/license audit, performance/security review. Gate: benchmark report, clean install/update/uninstall, recovery and release checklist.
 - [ ] **8 — Cross-platform:** macOS then Linux adapters after platform feasibility review. Gate: native lock and secure storage verified separately per supported desktop environment; unsupported environments clearly reported.
 
-### Status — 2026-12-16 (updated after lock reasons in the event log and the Linux review)
+### Status — 2026-12-16 (updated after the first Linux adapters)
 Legend: [x] done · [ ] still open. Details in `PROGRESS.md`; decisions in `docs/adr/`.
 
 Phase 0 is the only phase gate passed (hosted CI never ran: the repository has no remote). Phases 1–7 have code in place, but their gates need native Windows runs, consented data or release credentials. macOS (Phase 8, brought forward) now runs real protection end to end in code, but the owner has not yet exercised it on hardware. What is left:
@@ -212,7 +212,8 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
   - [ ] Real app icon (1024×1024 source) before any release build.
   - [ ] Agent-verified view of the enrollment preview/face box and live dashboard.
   - [x] Linux feasibility review: [docs/linux.md](docs/linux.md) (GNOME/Plasma under logind with Secret Service and polkit; no shield on Wayland). Not run on Linux.
-  - [ ] Linux adapters (logind lock and confirmation, Secret Service, polkit prompt, V4L2 capture, autostart) — not started; owner to choose target desktops and approve D-Bus crates.
+  - [x] Linux adapters, first pass for GNOME and Plasma ([ADR 0014](docs/adr/0014-linux-adapters.md)): logind lock with `LockedHint`/`Active` confirmation and sleep/wake, polkit `auth_self` verification with its action file, Secret Service template vault. zbus 5.19.0 only (already locked through Tauri). Clippy-checked for Linux from macOS; not run on Linux.
+  - [ ] Linux V4L2 capture (needs a Linux build for nokhwa's bindings), app wiring in `src-tauri`, autostart, deb/rpm package installing the polkit action, and an owner run on GNOME and Plasma.
 
 ## 15. Test and benchmark matrix
 Unit: normalization, cosine, NMS, alignment, malformed tensors, NaN handling, policy transitions, monotonic deadlines, config migrations, retention.

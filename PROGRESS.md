@@ -398,3 +398,22 @@ Activity was not viewed by the agent.
 Still open and not doable by the agent here: Windows hardware runs,
 consented biometric and spoof data, calibration, signing credentials,
 a git remote for hosted CI, and owner-run sessions on macOS.
+
+## Linux adapters, first pass — 2026-12-16
+
+Started the GNOME and Plasma adapters ([ADR 0014](docs/adr/0014-linux-adapters.md)):
+`LogindLocker` and `observe` (logind lock, `LockedHint`/`Active`
+confirmation, sleep and wake), `LinuxVerifier` (polkit `auth_self`, with
+`packaging/linux/dev.facesentinel.desktop.policy`) and `LinuxVault`
+(Secret Service). The only new dependency edge is zbus 5.19.0, already
+in the lockfile through Tauri.
+
+Checks on Apple Silicon macOS: formatting, Clippy (default and locked
+all-features), Windows cross-target Clippy, Linux cross-target Clippy for
+fs-platform, fs-storage, fs-security and fs-monitor, 79 Rust tests
+(3 ignored; 3 new for the Linux parsing and session logic). The policy
+XML passes `xmllint`.
+
+Not done: nothing ran on Linux. V4L2 capture was tried and reverted:
+nokhwa's V4L2 bindings need Linux kernel headers to build. The app
+(`src-tauri`) is not wired for Linux yet; it builds only on Linux.

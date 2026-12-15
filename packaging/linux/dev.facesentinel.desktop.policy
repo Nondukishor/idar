@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Installed to /usr/share/polkit-1/actions by the deb/rpm package.
+     auth_self keeps no earlier answer, so every protected change in
+     FaceSentinel asks for the user's own password again. Inactive and
+     remote sessions are refused. See docs/linux.md. -->
+<policyconfig>
+  <vendor>FaceSentinel</vendor>
+  <action id="dev.facesentinel.desktop.verify">
+    <description>Change FaceSentinel protection</description>
+    <message>Authentication is required to change FaceSentinel protection or your enrolled face.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

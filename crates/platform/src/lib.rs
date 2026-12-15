@@ -141,3 +141,10 @@ pub use macos::MacVerifier;
 pub mod macos_session;
 #[cfg(target_os = "macos")]
 pub use macos_session::MacLocker;
+
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_support;
+#[cfg(target_os = "linux")]
+pub use linux::{LinuxVerifier, LogindLocker};
