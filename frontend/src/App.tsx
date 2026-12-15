@@ -657,6 +657,7 @@ export function App() {
 													: "Not granted",
 												"Camera stream": "Off",
 												"Recognition models": "Not loaded",
+												"Passive liveness": "Unavailable in this build",
 												"Automatic locking": "Disabled",
 												"Last owner verification": "Never",
 											}).map(([term, value]) => (

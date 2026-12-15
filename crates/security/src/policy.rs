@@ -319,7 +319,13 @@ impl Policy {
         }
         self.last = Some((captured, sequence));
         self.watchdog = Some(captured.saturating_add(self.config.freshness));
-        if o.liveness == Liveness::Spoof {
+        let liveness = o
+            .liveness
+            .filter(|e| {
+                e.captured == captured && e.sequence == sequence && e.track_id == o.track_id
+            })
+            .map_or(Liveness::Unavailable, |e| e.verdict);
+        if liveness == Liveness::Spoof {
             return self.lock(Reason::Spoof);
         }
         if o.identity == Identity::Unknown && o.quality_ok {
@@ -328,7 +334,7 @@ impl Policy {
         if o.additional_faces == 0 {
             self.bystander = None;
         }
-        if o.identity != Identity::Owner || !o.quality_ok || o.liveness != Liveness::Live {
+        if o.identity != Identity::Owner || !o.quality_ok || liveness != Liveness::Live {
             let expiry = captured.saturating_add(self.config.profile.absence());
             self.deadline = Some(self.deadline.map_or(expiry, |d| d.min(expiry)));
             self.status.state = State::Uncertain;

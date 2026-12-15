@@ -112,3 +112,12 @@ it("does not clear history on cancel or failed verification", async () => {
 	await screen.findByText("Verification denied");
 	expect(screen.getByText("FaceSentinel opened")).toBeTruthy();
 });
+
+it("keeps unavailable liveness explicit in Diagnostics", async () => {
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Diagnostics"));
+	expect(
+		screen.getByText("Passive liveness").nextElementSibling?.textContent,
+	).toBe("Unavailable in this build");
+});

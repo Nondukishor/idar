@@ -1,7 +1,7 @@
 use Effect::*;
 use Event::*;
 use fs_face_engine::Liveness;
-use fs_security::{Health, Identity, Observation, State, policy::*};
+use fs_security::{Health, Identity, LivenessEvidence, Observation, State, policy::*};
 use std::time::Duration as Time;
 
 fn ms(v: u64) -> Time {
@@ -22,17 +22,27 @@ fn settings() -> Settings {
 fn policy() -> Policy {
     Policy::start(settings(), ms(0)).unwrap()
 }
+fn evidence(t: u64, verdict: Liveness) -> LivenessEvidence {
+    LivenessEvidence {
+        captured: ms(t),
+        sequence: t,
+        track_id: 7,
+        verdict,
+    }
+}
 fn owner() -> Observation {
     Observation {
         identity: Identity::Owner,
         quality_ok: true,
-        liveness: Liveness::Live,
+        track_id: 7,
+        liveness: Some(evidence(0, Liveness::Live)),
         additional_faces: 0,
         fresh: true,
         health: Health::Healthy,
     }
 }
-fn sample(t: u64, observation: Observation) -> Event {
+fn sample(t: u64, mut observation: Observation) -> Event {
+    observation.liveness = observation.liveness.map(|e| evidence(t, e.verdict));
     Sample {
         captured: ms(t),
         sequence: t,
@@ -91,7 +101,7 @@ fn alternating_failures_cannot_extend_deadline() {
                 ..owner()
             },
             Observation {
-                liveness: Liveness::Unavailable,
+                liveness: Option::None,
                 ..owner()
             },
         ];
@@ -134,7 +144,7 @@ fn immediate_failures_are_idempotent() {
             sample(
                 20,
                 Observation {
-                    liveness: Liveness::Spoof,
+                    liveness: Some(evidence(20, Liveness::Spoof)),
                     ..owner()
                 },
             ),
@@ -316,4 +326,76 @@ fn pending_bystander_cannot_be_paused_and_clears_on_absence() {
     p.step(ms(50), sample(50, missing()));
     assert_eq!(p.step(ms(170), Tick), None);
     assert_eq!(p.status().state, State::Uncertain);
+}
+
+#[test]
+fn stale_or_cross_track_liveness_never_restores_trust() {
+    let mut p = verified();
+    for (t, signal) in [
+        (20, Some(evidence(10, Liveness::Live))),
+        (
+            120,
+            Some(LivenessEvidence {
+                track_id: 8,
+                ..evidence(120, Liveness::Live)
+            }),
+        ),
+        (
+            220,
+            Some(LivenessEvidence {
+                sequence: 219,
+                ..evidence(220, Liveness::Live)
+            }),
+        ),
+        (320, Option::None),
+        (420, Some(evidence(420, Liveness::Unavailable))),
+    ] {
+        let observation = Observation {
+            liveness: signal,
+            ..owner()
+        };
+        assert_eq!(
+            p.step(
+                ms(t),
+                Sample {
+                    captured: ms(t),
+                    sequence: t,
+                    observation
+                }
+            ),
+            None
+        );
+        assert_eq!(p.status().state, State::Uncertain);
+    }
+    assert_eq!(p.step(ms(520), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::OwnerMissing));
+}
+
+#[test]
+fn liveness_engine_failure_removes_prior_evidence_and_requests_lock() {
+    use fs_face_engine::{EngineError, Face, MockEngine};
+    let mut p = verified();
+    let mut obs = owner();
+    let mut failed = MockEngine {
+        faces: Ok(vec![]),
+        embedding: Err(EngineError::Unavailable),
+        liveness: Err(EngineError::InvalidOutput),
+    };
+    let frame = fs_camera::Frame {
+        width: 1,
+        height: 1,
+        pixels: vec![0; 3],
+        format: fs_camera::PixelFormat::Rgb8,
+        captured_at: ms(50),
+        sequence: 50,
+    };
+    let face = Face {
+        bounds_xywh: [0., 0., 1., 1.],
+        confidence: 1.,
+        landmarks: [[0.; 2]; 5],
+    };
+    obs.assess_liveness(&frame, &face, &mut failed);
+    assert!(obs.liveness.is_none());
+    assert_eq!(p.step(ms(50), sample(50, obs)), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::InferenceFailed));
 }

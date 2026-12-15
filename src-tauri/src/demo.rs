@@ -2,7 +2,7 @@
 use fs_face_engine::Liveness;
 use fs_platform::{MockLocker, ScreenLocker};
 use fs_security::{
-    Health, Identity, Observation, State,
+    Health, Identity, LivenessEvidence, Observation, State,
     policy::{Effect, Event, Policy, Profile, Settings},
 };
 use fs_storage::desktop::Profile as Preference;
@@ -36,7 +36,13 @@ pub fn run(preference: Preference) -> super::Reply<u64> {
                 Identity::Absent
             },
             quality_ok: true,
-            liveness: Liveness::Live,
+            track_id: 1,
+            liveness: (t == 0).then_some(LivenessEvidence {
+                captured: ms(t),
+                sequence: t,
+                track_id: 1,
+                verdict: Liveness::Live,
+            }),
             additional_faces: 0,
             fresh: true,
             health: Health::Healthy,
