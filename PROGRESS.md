@@ -220,3 +220,41 @@ verification, mixed DPI, virtual desktops, actual visual coverage and
 capture limitations remain untested. Next run the isolated preview matrix
 and verify authentication and tray expiry on Windows. Prior live monitoring
 gates remain open. No camera, native lock or real window preview was run.
+
+# Phase 7 — 2026-12-16 — in progress
+
+Added adaptive inference scheduling, a heartbeat and policy-thread
+watchdog with a direct lock fallback, a synthetic benchmark, a signed
+per-user NSIS release overlay, SBOM and notices generation, a license
+allowlist, a release preflight and dependency audit workflows. See
+[benchmark and lifecycle](docs/phase7.md), [ADR 0008](docs/adr/0008-release.md),
+[security review](docs/security-review.md) and [release checklist](docs/release-checklist.md).
+
+## Passed on Apple Silicon macOS
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace` (59 passed, 3 optional model checks ignored).
+  The locked all-feature Clippy and test variants also passed. New tests cover
+  cadence bounds, watchdog stalls, a panicking policy thread and a hung one.
+  The worker tests passed six repeated runs.
+- `cargo clippy --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings`
+  with Homebrew LLVM on PATH.
+- Frontend lint, 3 manifest and 8 UI tests, and the build passed. `npm audit` found 0 vulnerabilities.
+- `tauri build --debug --no-bundle --config src-tauri/tauri.release.conf.json`
+  accepted the release overlay against the Tauri schema.
+- `cargo run --release -p fs-monitor --example bench`: replacement to lock
+  request p95 0.036 ms. Strict absence p95 502.7 ms, which is the 500 ms
+  window plus timer overhead and misses the 500 ms target. Adaptive cadence
+  cuts full passes from 7.5/s to 5.0/s while verified.
+- `scripts/release.py notices` covered 249 crates, 5 npm packages and 3 models.
+  `preflight` reports 9 blockers and exits 1, as intended.
+
+## Not run
+
+Installing cargo-deny locally was denied, so no RustSec scan was run.
+The audit workflow is untested. No signing certificate was used, no NSIS
+installer was built, and no Windows install, update or uninstall was
+run. No model timings were taken: the trusted runtime and model files are
+not on this machine. The cadence and watchdog are not wired into the
+shell. Next: decide the Strict window, wire the live pipeline with the
+watchdog fallback, then run the release checklist on a clean Windows VM.
