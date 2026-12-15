@@ -59,6 +59,8 @@ pub enum Event {
     Resume,
     /// Internal event only. A caller must authenticate each pause before dispatch.
     AuthorizedPause(Time),
+    /// Ends a pause early. Needs no authentication: it only restores protection.
+    EndPause,
     AuthorizedMeeting(Time),
     EndMeeting,
     ShieldFailed,
@@ -283,7 +285,9 @@ impl Policy {
             if matches!(event, Event::Suspend) {
                 self.suspended = true
             }
-            if self.deadline.is_some_and(|d| now >= d) && !self.suspended {
+            if (self.deadline.is_some_and(|d| now >= d) || matches!(event, Event::EndPause))
+                && !self.suspended
+            {
                 return self.restart();
             }
             return Effect::None;
@@ -334,7 +338,8 @@ impl Policy {
                 self.status.state = Paused;
                 self.deadline = Some(now.saturating_add(duration));
                 self.status.pause_until = self.deadline;
-                Effect::None
+                // Nothing is watched while paused, so the camera goes off.
+                Effect::StopCapture
             }
             Event::Sample {
                 captured,

@@ -38,6 +38,10 @@ pub enum Code {
     /// A lock was requested while lock requests are a dry run.
     DryRunLock,
     ProtectionFault,
+    /// The owner verified a timed pause; the camera is off until it ends.
+    ProtectionPaused,
+    /// A pause ended, early or on time, and verification started again.
+    ProtectionResumed,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

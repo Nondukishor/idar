@@ -280,6 +280,25 @@ impl Worker {
             .send(Event::AuthorizedPause(duration))
             .map_err(|_| WorkerError::Stopped)
     }
+    /// Shows the Touch ID or password prompt for this exact pause before the
+    /// policy sees it. The policy still refuses it unless the owner is verified.
+    #[cfg(target_os = "macos")]
+    pub async fn request_pause(
+        &self,
+        verifier: &fs_platform::MacVerifier,
+        duration: Duration,
+    ) -> Result<(), WorkerError> {
+        if duration.is_zero() {
+            return Err(WorkerError::Configuration);
+        }
+        verifier
+            .verify(fs_platform::Operation::Pause(duration))
+            .await
+            .map_err(|_| WorkerError::Unauthorized)?;
+        self.tx
+            .send(Event::AuthorizedPause(duration))
+            .map_err(|_| WorkerError::Stopped)
+    }
     /// The most recently published policy status.
     pub fn status(&self) -> Option<Status> {
         self.history

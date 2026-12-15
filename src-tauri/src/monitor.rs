@@ -11,6 +11,14 @@ use tauri::AppHandle;
 
 type Reply<T> = Result<T, &'static str>;
 
+/// The owner dismissed the verification prompt. Not worth surfacing.
+pub const CANCELED: &str = "Verification was canceled or unsuccessful. Protection stays on.";
+
+/// "14:32" for the tray countdown.
+fn clock(seconds: u64) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
@@ -23,6 +31,8 @@ pub struct View {
     threshold: f32,
     /// Milliseconds since the owner was last matched, if ever.
     last_owner_ms: Option<u64>,
+    /// Seconds left while paused.
+    pause_seconds: Option<u64>,
 }
 impl View {
     pub fn camera(&self) -> bool {
@@ -44,11 +54,13 @@ mod mac {
         pipeline::{Beats, Engine, Frames, Gates, run},
         watchdog::{Supervisor, Watchdog},
     };
-    use fs_platform::{MacLocker, PlatformError, ScreenLocker, SessionEvent, macos_session};
+    use fs_platform::{
+        MacLocker, MacVerifier, PlatformError, ScreenLocker, SessionEvent, macos_session,
+    };
     use fs_security::{
         State,
         matching::{DEV_ACCEPT, Matcher},
-        policy::{Profile, Reason, Settings, Status},
+        policy::{Event, Profile, Reason, Settings, Status},
     };
     use fs_storage::{
         MacVault, StoreError,
@@ -331,11 +343,7 @@ mod mac {
         {
             set_failure(&app, Some(e));
             let _ = crate::save(&app, Change::Record(Code::ProtectionFault));
-            tray(
-                &app,
-                "Protection didn't start",
-                "FaceSentinel · Protection didn't start",
-            );
+            tray(&app, "Protection didn't start");
             crate::show(&app);
         }
     }
@@ -353,7 +361,7 @@ mod mac {
             return Ok(());
         }
         drop(armed);
-        tray(app, "Protection off", "FaceSentinel · Protection off");
+        tray(app, "Protection off");
         crate::save(app, Change::Record(Code::ProtectionOff))
     }
 
@@ -370,16 +378,74 @@ mod mac {
 
     /// After a dry-run lock, or if the unlock notification was missed, act as
     /// if the session unlocked. Verification starts again from the beginning.
+    /// Also ends a pause early.
     pub fn resume(app: &AppHandle) -> Reply<()> {
         let state = app.state::<Monitor>();
         let slot = state.0.lock().map_err(|_| BUSY)?;
         let armed = slot.as_ref().ok_or("Protection is off.")?;
-        if armed.worker.status().map(|s| s.state) != Some(State::Locked) {
+        let current = armed.worker.status().map(|s| s.state);
+        if current == Some(State::Paused) {
+            drop(slot);
+            return end_pause(app);
+        }
+        if current != Some(State::Locked) {
             return Err("Monitoring is already running.");
         }
         armed
             .worker
             .session(SessionEvent::Unlocked)
+            .map_err(|_| "Protection stopped. Turn it off and on again.")
+    }
+
+    fn worker(app: &AppHandle) -> Reply<Worker> {
+        let state = app.state::<Monitor>();
+        let slot = state.0.lock().map_err(|_| BUSY)?;
+        Ok(slot.as_ref().ok_or("Protection is off.")?.worker.clone())
+    }
+
+    /// Pause for `minutes` after fresh Touch ID or password verification.
+    /// The camera turns off and protection resumes by itself when the time is up.
+    pub async fn pause(app: &AppHandle, minutes: u64) -> Reply<()> {
+        let worker = worker(app)?;
+        let not_verified =
+            "Pausing needs FaceSentinel to see you first. Face the camera, then try again.";
+        if worker.status().map(|s| s.state) != Some(State::Verified) {
+            return Err(not_verified);
+        }
+        worker
+            .request_pause(&MacVerifier, Duration::from_secs(minutes * 60))
+            .await
+            .map_err(|e| match e {
+                fs_monitor::WorkerError::Unauthorized => CANCELED,
+                _ => "Protection stopped. Turn it off and on again.",
+            })?;
+        // The policy accepts a pause only while the owner is still verified.
+        let paused = tauri::async_runtime::spawn_blocking(move || {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < deadline {
+                if worker.status().map(|s| s.state) == Some(State::Paused) {
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            false
+        })
+        .await
+        .unwrap_or(false);
+        if !paused {
+            return Err(not_verified);
+        }
+        crate::save(app, Change::Record(Code::ProtectionPaused))
+    }
+
+    /// End a pause now. Verification starts again from the beginning.
+    pub fn end_pause(app: &AppHandle) -> Reply<()> {
+        let worker = worker(app)?;
+        if worker.status().map(|s| s.state) != Some(State::Paused) {
+            return Err("Protection is not paused.");
+        }
+        worker
+            .submit(Event::EndPause)
             .map_err(|_| "Protection stopped. Turn it off and on again.")
     }
 
@@ -401,6 +467,9 @@ mod mac {
                 .owner
                 .last()
                 .map(|t| now.saturating_sub(t).as_millis() as u64),
+            pause_seconds: status
+                .pause_remaining(now)
+                .map(|d| d.as_secs_f64().ceil() as u64),
         })
     }
 
@@ -446,13 +515,9 @@ mod mac {
             _ => "Protection on",
         }
     }
-    fn tray(app: &AppHandle, text: &str, tooltip: &str) {
-        if let Some(item) = app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
-            let _ = item.set_text(text);
-        }
-        if let Some(icon) = app.tray_by_id("main") {
-            let _ = icon.set_tooltip(Some(tooltip));
-        }
+    fn tray(app: &AppHandle, text: &str) {
+        crate::Tray::show(app, text, None);
+        crate::Tray::controls(app, false, false);
     }
 
     struct Controller {
@@ -467,7 +532,8 @@ mod mac {
         camera: Arc<AtomicBool>,
         supervisor: Option<Supervisor>,
         pipeline: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
-        shown: Option<State>,
+        /// Last state and pause countdown shown in the tray.
+        shown: Option<(State, Option<u64>)>,
     }
     impl Controller {
         fn run(mut self, rx: Receiver<Command>) {
@@ -504,12 +570,8 @@ mod mac {
                         self.stop();
                         self.supervisor = None;
                         let _ = crate::save(&self.app, Change::Record(Code::ProtectionFault));
-                        tray(
-                            &self.app,
-                            "Protection fault",
-                            "FaceSentinel · Protection fault",
-                        );
-                        self.shown = Some(State::Fault);
+                        tray(&self.app, "Protection fault");
+                        self.shown = Some((State::Fault, None));
                     }
                     Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
@@ -524,13 +586,34 @@ mod mac {
             if self.supervisor.is_none() {
                 return;
             }
-            let Some(state) = self.worker.status().map(|s| s.state) else {
+            let Some(status) = self.worker.status() else {
                 return;
             };
-            if self.shown != Some(state) {
-                self.shown = Some(state);
-                let text = tray_text(state);
-                tray(&self.app, text, &format!("FaceSentinel · {text}"));
+            let state = status.state;
+            let left = status
+                .pause_remaining(self.origin.elapsed())
+                .map(|d| d.as_secs_f64().ceil() as u64);
+            let previous = self.shown.map(|(s, _)| s);
+            if self.shown == Some((state, left)) {
+                return;
+            }
+            self.shown = Some((state, left));
+            if previous == Some(State::Paused) && state != State::Paused {
+                let _ = crate::save(&self.app, Change::Record(Code::ProtectionResumed));
+            }
+            match left.filter(|_| state == State::Paused) {
+                Some(left) => {
+                    let left = clock(left);
+                    crate::Tray::show(
+                        &self.app,
+                        &format!("Protection paused · {left} left"),
+                        Some(&left),
+                    );
+                }
+                None => crate::Tray::show(&self.app, tray_text(state), None),
+            }
+            if previous != Some(state) {
+                crate::Tray::controls(&self.app, state == State::Verified, state == State::Paused);
             }
         }
         fn stop(&mut self) {
@@ -621,6 +704,12 @@ mod other {
         None
     }
     pub fn resume(_: &AppHandle) -> Reply<()> {
+        Err("Protection is off.")
+    }
+    pub async fn pause(_: &AppHandle, _: u64) -> Reply<()> {
+        Err("Protection is off.")
+    }
+    pub fn end_pause(_: &AppHandle) -> Reply<()> {
         Err("Protection is off.")
     }
     pub fn view(_: &AppHandle) -> Option<View> {

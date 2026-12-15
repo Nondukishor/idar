@@ -116,7 +116,7 @@ function describe(m: LiveMonitor): { title: string; text: string } {
 		case "verified":
 			return {
 				title: "Protection is on",
-				text: "You are verified. Stepping away starts the absence timer.",
+				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the menu bar icon."
 			};
 		case "uncertain":
 			return {
@@ -139,6 +139,14 @@ function describe(m: LiveMonitor): { title: string; text: string } {
 						title: "Locking",
 						text: `${why} Waiting for macOS to confirm the lock.`,
 					};
+		case "paused": {
+			const left = m.pauseSeconds ?? 0;
+			const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+			return {
+				title: `Paused · ${clock} left`,
+				text: "The camera is off and nothing locks automatically. Protection resumes by itself when the time is up, and verifies you again.",
+			};
+		}
 		case "fault":
 			return {
 				title: "Protection fault",
@@ -411,7 +419,8 @@ export function App() {
 											<div className="actions">
 												{armed ? (
 													<>
-														{live?.state === "locked" && (
+														{(live?.state === "locked" ||
+															live?.state === "paused") && (
 															<button
 																type="button"
 																className="mint"
@@ -419,7 +428,9 @@ export function App() {
 																onClick={resume}
 															>
 																<Play />
-																Resume monitoring
+																{live.state === "paused"
+																	? "Resume now"
+																	: "Resume monitoring"}
 															</button>
 														)}
 														<button

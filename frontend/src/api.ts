@@ -24,6 +24,8 @@ export const labels = {
 	protectionOff: "Protection turned off",
 	dryRunLock: "Dry run: a lock would have been requested",
 	protectionFault: "Protection fault",
+	protectionPaused: "Protection paused",
+	protectionResumed: "Protection resumed after a pause",
 };
 export type MonitorState =
 	| "starting"
@@ -44,6 +46,8 @@ export type Monitor = {
 	liveness: boolean;
 	threshold: number;
 	lastOwnerMs: number | null;
+	/** Seconds left while paused. */
+	pauseSeconds?: number | null;
 };
 export const reasons: Record<string, string> = {
 	startupExpired: "You weren't recognized soon enough after start-up.",

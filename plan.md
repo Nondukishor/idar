@@ -179,7 +179,7 @@ Phase 0 is the only phase gate passed (hosted CI never ran: the repository has n
 - **3 — Policy + native lock**
   - [ ] Opt-in manual Windows tests: real LockWorkStation, WTS notifications, RDP, multiple sessions, sleep/resume, lock failure.
   - [x] Critical fault surfaced in dashboard and tray and recorded in the event log (macOS).
-  - [ ] Authenticated timed pause with tray countdown: the policy supports it, but no platform exposes it (tray item stays disabled; `request_pause` is Windows-only and unwired).
+  - [x] Authenticated timed pause with tray countdown (macOS): tray Pause protection › 5/10/15 minutes after Touch ID or password; camera off while paused; menu bar countdown; auto-resume or Resume now re-verifies; paused/resumed recorded. Windows still unwired; not yet exercised by the owner.
   - [ ] Event log records only codes (on/off, lock requested/failed, dry-run lock, fault); per-transition reasons are shown live but not persisted.
 - **4 — Desktop MVP**
   - [ ] Visual review and native tray interaction (not done by the agent).

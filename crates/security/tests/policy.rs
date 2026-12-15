@@ -282,11 +282,35 @@ fn suspend_resume_and_pause_expiry_invalidate_trust() {
         p.step(ms(10002), AuthorizedPause(ms(d)));
         assert_eq!(p.status().state, State::Verified);
     }
-    p.step(ms(10003), AuthorizedPause(ms(500)));
+    assert_eq!(p.step(ms(10003), AuthorizedPause(ms(500))), StopCapture);
     assert_eq!(p.status().pause_until, Some(ms(10503)));
+    assert_eq!(p.status().pause_remaining(ms(10103)), Some(ms(400)));
+    assert_eq!(p.next_deadline(), Some(ms(10503)));
     p.step(ms(10400), AuthorizedPause(ms(1000)));
+    assert_eq!(p.status().pause_until, Some(ms(10503)));
+    // Samples and failures while paused are ignored: the camera is off.
+    assert_eq!(p.step(ms(10450), CameraFailed), None);
+    assert_eq!(p.status().state, State::Paused);
     assert_eq!(p.step(ms(10503), Tick), RestartCapture);
+    assert_eq!(p.status().pause_until, Option::None);
     assert_eq!(p.step(ms(11303), Tick), RequestLock);
+}
+
+#[test]
+fn ending_a_pause_early_requires_new_evidence() {
+    let mut p = verified();
+    assert_eq!(p.step(ms(20), EndPause), None);
+    assert_eq!(p.status().state, State::Verified);
+    assert_eq!(p.step(ms(30), AuthorizedPause(ms(1000))), StopCapture);
+    assert_eq!(p.step(ms(100), EndPause), RestartCapture);
+    assert_eq!(p.status().state, State::Starting);
+    assert_eq!(p.status().pause_until, Option::None);
+    // A pause cannot be ended early while the machine sleeps.
+    p.step(ms(110), sample(110, owner()));
+    p.step(ms(120), AuthorizedPause(ms(1000)));
+    p.step(ms(130), Suspend);
+    assert_eq!(p.step(ms(140), EndPause), None);
+    assert_eq!(p.step(ms(150), Resume), RestartCapture);
 }
 
 #[test]

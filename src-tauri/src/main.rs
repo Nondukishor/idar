@@ -9,7 +9,7 @@ use fs_storage::desktop::{Change, Code, DesktopStore, Profile, Snapshot};
 use std::sync::Mutex;
 use tauri::{
     AppHandle, Manager, WebviewWindow,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
 #[cfg(any(windows, target_os = "macos"))]
@@ -19,6 +19,35 @@ use tauri_plugin_autostart::ManagerExt;
 const AUTOSTART: &str = "--autostart";
 
 type Reply<T> = Result<T, &'static str>;
+
+/// Tray menu entries that follow the protection state.
+pub struct Tray {
+    status: MenuItem<tauri::Wry>,
+    pause: Submenu<tauri::Wry>,
+    resume: MenuItem<tauri::Wry>,
+}
+impl Tray {
+    /// Status line, tooltip and, on macOS, the text beside the menu bar icon.
+    pub fn show(app: &AppHandle, text: &str, title: Option<&str>) {
+        if let Some(tray) = app.try_state::<Tray>() {
+            let _ = tray.status.set_text(text);
+        }
+        if let Some(icon) = app.tray_by_id("main") {
+            let _ = icon.set_tooltip(Some(format!("FaceSentinel · {text}")));
+            let _ = icon.set_title(title);
+        }
+    }
+    /// Pausing needs a verified owner; resuming needs an active pause.
+    pub fn controls(app: &AppHandle, can_pause: bool, paused: bool) {
+        if let Some(tray) = app.try_state::<Tray>() {
+            let _ = tray.pause.set_enabled(can_pause);
+            let _ = tray.resume.set_enabled(paused);
+        }
+    }
+}
+/// Tray pause choices in minutes. The policy refuses more than 15.
+const PAUSES: [u64; 3] = [5, 10, 15];
+
 type Store = Mutex<Option<DesktopStore>>;
 const STORE_ERROR: &str = "Local settings are unavailable. Protection remains off. Check your app data folder and restart FaceSentinel.";
 fn access<T>(app: &AppHandle, f: impl FnOnce(&mut DesktopStore) -> std::io::Result<T>) -> Reply<T> {
@@ -312,6 +341,19 @@ fn quit(app: &AppHandle) {
     });
 }
 
+/// A canceled prompt changes nothing. Any other refusal opens the window,
+/// where the dashboard shows the current state.
+fn pause(app: &AppHandle, minutes: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = monitor::pause(&app, minutes).await
+            && e != monitor::CANCELED
+        {
+            show(&app);
+        }
+    });
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -361,7 +403,6 @@ fn main() {
             let item =
                 |id: &str, label: &str, on| MenuItem::with_id(app, id, label, on, None::<&str>);
             let status = item("status", "Protection off", false)?;
-            app.manage(status.clone());
             app.manage(shield::Meeting::default());
             app.manage(enroll::Enroller::default());
             app.manage(monitor::Monitor::default());
@@ -379,10 +420,26 @@ fn main() {
             }
             let open = item("open", "Open FaceSentinel", true)?;
             let lock = item("lock", "Lock now", cfg!(any(windows, target_os = "macos")))?;
-            let pause = item("pause", "Pause protection", false)?;
+            let choices = PAUSES
+                .iter()
+                .map(|m| item(&format!("pause-{m}"), &format!("For {m} minutes"), true))
+                .collect::<Result<Vec<_>, _>>()?;
+            let choices: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = choices
+                .iter()
+                .map(|c| c as &dyn tauri::menu::IsMenuItem<tauri::Wry>)
+                .collect();
+            let pause =
+                Submenu::with_id_and_items(app, "pause", "Pause protection", false, &choices)?;
+            let resume = item("resume", "Resume protection", false)?;
             let quit = item("quit", "Quit FaceSentinel", true)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&status, &open, &lock, &pause, &sep, &quit])?;
+            let menu =
+                Menu::with_items(app, &[&status, &open, &lock, &pause, &resume, &sep, &quit])?;
+            app.manage(Tray {
+                status,
+                pause,
+                resume,
+            });
             let icon = app
                 .default_window_icon()
                 .ok_or("Missing tray icon")?
@@ -399,7 +456,18 @@ fn main() {
                         }
                     }
                     "quit" => crate::quit(app),
-                    _ => {}
+                    "resume" => {
+                        let _ = monitor::end_pause(app);
+                    }
+                    id => {
+                        if let Some(minutes) = id
+                            .strip_prefix("pause-")
+                            .and_then(|m| m.parse().ok())
+                            .filter(|m| PAUSES.contains(m))
+                        {
+                            crate::pause(app, minutes)
+                        }
+                    }
                 })
                 .build(app)?;
             Ok(())

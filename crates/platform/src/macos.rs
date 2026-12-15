@@ -54,7 +54,10 @@ fn reason(operation: Operation) -> String {
         Operation::ChangeRetention => "change activity retention".into(),
         Operation::ChangeStartup => "change whether it opens at login".into(),
         Operation::TestVerification => "test your Mac verification for setup".into(),
-        Operation::Pause(d) => format!("pause protection for {} seconds", d.as_secs()),
+        Operation::Pause(d) => match d.as_secs().div_ceil(60) {
+            1 => "pause protection for 1 minute".into(),
+            m => format!("pause protection for {m} minutes"),
+        },
     }
 }
 
