@@ -199,3 +199,66 @@ fn failed_cover_requests_lock_through_dispatcher() {
         Some(Reason::ShieldFailed)
     );
 }
+
+#[test]
+fn watchdog_reports_stalled_capture_through_policy() {
+    use fs_monitor::{Clock, watchdog::Watchdog};
+    let (worker, rx) = start(false, 10000);
+    let clock = Instant::now();
+    let dog = Watchdog::new(Duration::from_millis(40), clock.now()).unwrap();
+    dog.inference.beat(Duration::from_secs(3600));
+    let (tx, fallback) = channel();
+    let _supervisor = dog
+        .spawn(clock, worker.clone(), move || tx.send(()).unwrap())
+        .unwrap();
+    expect(&rx, Notice::Request);
+    assert_eq!(
+        worker.history().last().unwrap().status.reason,
+        Some(Reason::CameraFailed)
+    );
+    assert!(fallback.try_recv().is_err());
+}
+
+#[test]
+fn watchdog_locks_directly_when_policy_thread_panics() {
+    use fs_monitor::{Clock, watchdog::Watchdog};
+    struct Panics;
+    impl ScreenLocker for Panics {
+        fn request_lock(&mut self) -> Result<(), PlatformError> {
+            panic!("synthetic dispatcher failure")
+        }
+    }
+    let (tx, rx) = channel();
+    let ms = Duration::from_millis;
+    let clock = Instant::now();
+    let worker = Worker::spawn(
+        clock,
+        Settings {
+            profile: Profile::Strict,
+            startup: ms(20),
+            freshness: ms(200),
+            restore_after: None,
+            bystander: ms(100),
+            confirmation: ms(100),
+            retry_delay: ms(10),
+            attempts: 2,
+            max_pause: ms(500),
+        },
+        Panics,
+        Hooks {
+            notices: tx.clone(),
+            fail: false,
+        },
+    )
+    .unwrap();
+    expect(&rx, Notice::Start);
+    let dog = Watchdog::new(ms(10_000), clock.now()).unwrap();
+    let _supervisor = dog
+        .spawn(clock, worker.clone(), move || {
+            tx.send(Notice::Request).unwrap()
+        })
+        .unwrap();
+    expect(&rx, Notice::Request);
+    assert!(!worker.running());
+    assert_eq!(worker.submit(Event::Tick), Err(WorkerError::Stopped));
+}

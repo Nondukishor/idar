@@ -6,6 +6,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{RecvTimeoutError, SyncSender, sync_channel},
     },
     thread,
@@ -106,6 +107,14 @@ pub enum WorkerError {
 pub struct Worker {
     tx: SyncSender<Event>,
     history: History,
+    alive: Arc<AtomicBool>,
+}
+/// Clears the shared flag when the policy thread exits, including by panic.
+struct Alive(Arc<AtomicBool>);
+impl Drop for Alive {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 impl Worker {
     /// Backend inputs only. Dropping the last handle ends the development worker.
@@ -136,9 +145,12 @@ impl Worker {
         };
         dispatcher.publish(now);
         let (tx, rx) = sync_channel(8);
+        let alive = Arc::new(AtomicBool::new(true));
+        let guard = Alive(alive.clone());
         thread::Builder::new()
             .name("facesentinel-policy".into())
             .spawn(move || {
+                let _guard = guard;
                 dispatcher.apply(now, Effect::RestartCapture);
                 loop {
                     let event = if let Some(d) = dispatcher.policy.next_deadline() {
@@ -155,7 +167,11 @@ impl Worker {
                 }
             })
             .map_err(|_| WorkerError::Stopped)?;
-        Ok(Self { tx, history })
+        Ok(Self { tx, history, alive })
+    }
+    /// False once the policy thread has exited. Supervisors must then lock directly.
+    pub fn running(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
     }
     /// Pass the exact source frame metadata. The worker never receives pixels.
     pub fn observation(
