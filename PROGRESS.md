@@ -294,3 +294,11 @@ copy, a 3 second frame timeout and specific error messages. Windows still
 uses nokhwa with Media Foundation. Workspace tests (60 passed, 3 ignored),
 both Clippy targets, 10 UI tests and the debug app build passed. Live
 capture on the owner's Mac has not been rerun yet.
+
+## Enrollment preview — 2026-12-16
+
+The owner completed an enrollment on their Mac and asked to see the camera
+while scanning. Capture now streams a downscaled, mirrored preview with a
+face guide to the enrollment screen only. 61 Rust tests (3 ignored),
+both Clippy targets and 11 UI tests passed. The debug app was rebuilt.
+The preview was not viewed by the agent.

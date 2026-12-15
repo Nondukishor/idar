@@ -124,9 +124,9 @@ fn enrollment_status(app: AppHandle) -> Reply<enroll::Report> {
     enroll::report(&app)
 }
 #[tauri::command]
-async fn begin_enrollment(app: AppHandle) -> Reply<()> {
+async fn begin_enrollment(app: AppHandle, preview: enroll::Preview) -> Reply<()> {
     let consent = access(&app, DesktopStore::snapshot)?.consent;
-    enroll::begin(app, consent).await
+    enroll::begin(app, consent, preview).await
 }
 #[tauri::command]
 async fn commit_enrollment(app: AppHandle) -> Reply<()> {

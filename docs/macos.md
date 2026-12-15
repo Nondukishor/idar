@@ -21,6 +21,10 @@ not implemented there. This build adds:
   4:2:0 formats as YUYV, so every frame failed validation. The app
   asks for camera access on first use. `src-tauri/Info.plist` provides the
   usage text. The camera runs only during capture and stops before saving.
+- **Preview.** While capturing, the enrollment screen shows a mirrored
+  live preview with a face guide. Frames are downscaled to 320×240 and
+  sent to the window through a Tauri channel at about 15 per second. They
+  are drawn on a canvas and never stored. Nothing is shown outside capture.
 
 ## Set up the models
 

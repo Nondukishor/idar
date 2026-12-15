@@ -2,7 +2,63 @@
 //! account password. Frames stay in memory on the capture thread and the
 //! candidate templates are written only to the login keychain.
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{
+    AppHandle, Manager,
+    ipc::{Channel, InvokeResponseBody},
+};
+
+/// Live preview sent to the enrollment screen only while capturing. Frames
+/// go to the window's memory and are never written anywhere.
+pub type Preview = Channel<InvokeResponseBody>;
+
+/// Downscale RGB to at most 320 px wide RGBA with a 4-byte header
+/// (width, height as little-endian u16).
+#[cfg(target_os = "macos")]
+fn preview_bytes(frame: &fs_camera::Frame) -> Option<Vec<u8>> {
+    frame.validate().ok()?;
+    let step = (frame.width / 320).max(1) as usize;
+    let (w, h) = (frame.width as usize / step, frame.height as usize / step);
+    let (bw, bh) = (u16::try_from(w).ok()?, u16::try_from(h).ok()?);
+    let mut out = Vec::with_capacity(4 + w * h * 4);
+    out.extend_from_slice(&bw.to_le_bytes());
+    out.extend_from_slice(&bh.to_le_bytes());
+    let bgr = matches!(frame.format, fs_camera::PixelFormat::Bgr8);
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * step) * frame.width as usize + x * step) * 3;
+            let p = &frame.pixels[i..i + 3];
+            let (r, g, b) = if bgr {
+                (p[2], p[1], p[0])
+            } else {
+                (p[0], p[1], p[2])
+            };
+            out.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn preview_downscales_with_header() {
+        let frame = fs_camera::Frame {
+            captured_at: std::time::Duration::ZERO,
+            sequence: 1,
+            width: 640,
+            height: 480,
+            format: fs_camera::PixelFormat::Bgr8,
+            pixels: [10u8, 20, 30].repeat(640 * 480),
+        };
+        let out = super::preview_bytes(&frame).unwrap();
+        assert_eq!(&out[..4], &[64, 1, 240, 0]);
+        assert_eq!(out.len(), 4 + 320 * 240 * 4);
+        assert_eq!(&out[4..8], &[30, 20, 10, 255]);
+        let mut bad = frame;
+        bad.pixels.pop();
+        assert!(super::preview_bytes(&bad).is_none());
+    }
+}
 
 type Reply<T> = Result<T, &'static str>;
 
@@ -121,7 +177,7 @@ mod mac {
         })
     }
 
-    pub async fn begin(app: AppHandle, consent: bool) -> Reply<()> {
+    pub async fn begin(app: AppHandle, consent: bool, preview: Preview) -> Reply<()> {
         if !consent {
             return Err("Record camera consent before enrolling.");
         }
@@ -163,7 +219,7 @@ mod mac {
         let cancel = state.cancel.clone();
         std::thread::Builder::new()
             .name("enrollment".into())
-            .spawn(move || capture(shared, cancel, candidate, detector, recognizer))
+            .spawn(move || capture(shared, cancel, candidate, detector, recognizer, preview))
             .map_err(|_| "Enrollment could not start.")?;
         Ok(())
     }
@@ -174,6 +230,7 @@ mod mac {
         mut candidate: MacEnrollment,
         mut detector: YuNet,
         mut recognizer: SFace,
+        preview: Preview,
     ) {
         let update = |f: &mut dyn FnMut(&mut Shared)| {
             if let Ok(mut s) = shared.lock() {
@@ -207,6 +264,7 @@ mod mac {
         update(&mut |s| s.hint = Some("Look at the camera."));
         let deadline = origin + Duration::from_secs(90);
         let mut last_accepted: Option<Instant> = None;
+        let mut last_preview: Option<Instant> = None;
         let mut count = 0usize;
         while count < usize::from(TARGET) {
             if cancel.load(Ordering::Acquire) {
@@ -234,6 +292,13 @@ mod mac {
                 }
                 Err(_) => return fail("The camera disconnected or is in use by another app."),
             };
+            // About 15 previews per second. A closed window just drops them.
+            if last_preview.is_none_or(|t| t.elapsed() >= Duration::from_millis(66))
+                && let Some(bytes) = preview_bytes(&frame)
+            {
+                last_preview = Some(Instant::now());
+                let _ = preview.send(InvokeResponseBody::Raw(bytes));
+            }
             // Space samples out so natural movement adds variation.
             if last_accepted.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
                 continue;
@@ -329,7 +394,7 @@ mod other {
             hint: None,
         })
     }
-    pub async fn begin(_: AppHandle, _: bool) -> Reply<()> {
+    pub async fn begin(_: AppHandle, _: bool, _: Preview) -> Reply<()> {
         Err(UNSUPPORTED)
     }
     pub async fn commit(_: AppHandle) -> Reply<()> {

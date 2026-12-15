@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import {
 	Camera,
 	CircleCheck,
@@ -21,6 +21,29 @@ type Report = {
 };
 type Run = (action: () => Promise<string>) => Promise<void>;
 
+/** Frames arrive as a 4-byte header (width, height as LE u16) then RGBA. */
+function draw(canvas: HTMLCanvasElement | null, data: unknown) {
+	if (!canvas) return;
+	const buffer =
+		data instanceof ArrayBuffer
+			? data
+			: data instanceof Uint8Array
+				? data.slice().buffer
+				: Array.isArray(data)
+					? new Uint8Array(data).buffer
+					: null;
+	if (!buffer || buffer.byteLength < 4) return;
+	const view = new DataView(buffer);
+	const w = view.getUint16(0, true);
+	const h = view.getUint16(2, true);
+	if (!w || !h || buffer.byteLength !== 4 + w * h * 4) return;
+	if (canvas.width !== w) canvas.width = w;
+	if (canvas.height !== h) canvas.height = h;
+	canvas
+		.getContext("2d")
+		?.putImageData(new ImageData(new Uint8ClampedArray(buffer, 4), w, h), 0, 0);
+}
+
 /** macOS enrollment. Every protected step asks for Touch ID or the password. */
 export function Enrollment({
 	run,
@@ -32,6 +55,7 @@ export function Enrollment({
 	done: () => void;
 }) {
 	const [report, set] = useState<Report>();
+	const canvas = useRef<HTMLCanvasElement>(null);
 	const load = useCallback(async () => {
 		try {
 			set(await invoke<Report>("enrollment_status"));
@@ -48,6 +72,18 @@ export function Enrollment({
 		const timer = window.setInterval(load, 400);
 		return () => window.clearInterval(timer);
 	}, [capturing, load]);
+	const start = () =>
+		run(async () => {
+			const preview = new Channel<unknown>((frame) =>
+				draw(canvas.current, frame),
+			);
+			try {
+				await invoke("begin_enrollment", { preview });
+				return "Verified. Capturing samples. Look at the camera.";
+			} finally {
+				await load();
+			}
+		});
 	const act = (name: string, text: string) =>
 		run(async () => {
 			try {
@@ -109,7 +145,21 @@ export function Enrollment({
 			<>
 				<Camera />
 				<h2>Capturing samples</h2>
-				<p>The camera is on. Nothing is shown or saved while capturing.</p>
+				<p>
+					The camera is on. The preview stays on this screen and nothing is
+					saved while capturing.
+				</p>
+				<div className="preview">
+					<canvas
+						ref={canvas}
+						width={320}
+						height={240}
+						role="img"
+						aria-label="Live camera preview"
+					/>
+					<div className="guide" aria-hidden="true" />
+					<span className="live">Live</span>
+				</div>
 				<progress
 					max={report.target}
 					value={report.samples}
@@ -185,12 +235,7 @@ export function Enrollment({
 					type="button"
 					className="primary"
 					disabled={busy}
-					onClick={() =>
-						act(
-							"begin_enrollment",
-							"Verified. Capturing samples. Look at the camera.",
-						)
-					}
+					onClick={start}
 				>
 					{report.enrolled ? "Replace enrollment" : "Verify and start"}
 				</button>

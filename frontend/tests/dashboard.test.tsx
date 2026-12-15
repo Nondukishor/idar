@@ -13,6 +13,12 @@ import { invoke } from "@tauri-apps/api/core";
 vi.mock("@tauri-apps/api/core", () => ({
 	isTauri: () => true,
 	invoke: vi.fn(),
+	Channel: class {
+		onmessage: unknown;
+		constructor(onmessage?: unknown) {
+			this.onmessage = onmessage;
+		}
+	},
 }));
 const ipc = vi.mocked(invoke);
 const base = {
@@ -197,6 +203,9 @@ it("enrolls on macOS with a fresh prompt for start and save", async () => {
 	await screen.findByText("Enroll your face");
 	const calls = ipc.mock.calls.map(([name]) => name);
 	expect(calls).toContain("test_verification");
+	expect(ipc).toHaveBeenCalledWith("begin_enrollment", {
+		preview: expect.anything(),
+	});
 	expect(calls.indexOf("begin_enrollment")).toBeLessThan(
 		calls.indexOf("commit_enrollment"),
 	);
@@ -234,4 +243,39 @@ it("lists missing model files before any prompt", async () => {
 	await screen.findByText("Add the face models");
 	expect(screen.getByText("libonnxruntime.dylib")).toBeTruthy();
 	expect(ipc.mock.calls.map(([n]) => n)).not.toContain("begin_enrollment");
+});
+
+it("shows the live preview only while capturing", async () => {
+	ipc.mockReset().mockImplementation(async (name: string) => {
+		if (name === "enrollment_status")
+			return {
+				supported: true,
+				enrolled: false,
+				modelDir: "/models",
+				missing: [],
+				phase: "capturing",
+				samples: 3,
+				target: 7,
+				hint: "Look at the camera.",
+			};
+		return name === "get_status"
+			? {
+					...base,
+					windows: false,
+					platform: "macos",
+					local: { ...base.local, consent: true },
+				}
+			: null;
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Continue setup"));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Verify with Touch ID or password",
+		}),
+	);
+	expect(
+		await screen.findByRole("img", { name: "Live camera preview" }),
+	).toBeTruthy();
+	expect(screen.getByText(/3 of 7 samples/)).toBeTruthy();
 });
