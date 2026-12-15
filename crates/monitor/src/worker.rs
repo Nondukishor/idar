@@ -6,11 +6,11 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc::{RecvTimeoutError, SyncSender, sync_channel},
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{RecvTimeoutError, SyncSender, TrySendError, sync_channel},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Enqueue these notifications without blocking the policy thread.
@@ -102,12 +102,27 @@ pub enum WorkerError {
     Configuration,
     Stopped,
     Unauthorized,
+    /// The policy queue is full. Only returned by `try_submit`.
+    Busy,
 }
 #[derive(Clone)]
 pub struct Worker {
     tx: SyncSender<Event>,
     history: History,
     alive: Arc<AtomicBool>,
+    progress: Arc<Progress>,
+}
+/// Real monotonic time of the last completed dispatch, independent of the
+/// injected policy clock so a supervisor can detect a hung thread.
+struct Progress {
+    origin: Instant,
+    nanos: AtomicU64,
+}
+impl Progress {
+    fn mark(&self) {
+        let n = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.nanos.store(n, Ordering::Release);
+    }
 }
 /// Clears the shared flag when the policy thread exits, including by panic.
 struct Alive(Arc<AtomicBool>);
@@ -147,11 +162,17 @@ impl Worker {
         let (tx, rx) = sync_channel(8);
         let alive = Arc::new(AtomicBool::new(true));
         let guard = Alive(alive.clone());
+        let progress = Arc::new(Progress {
+            origin: Instant::now(),
+            nanos: AtomicU64::new(0),
+        });
+        let marker = progress.clone();
         thread::Builder::new()
             .name("facesentinel-policy".into())
             .spawn(move || {
                 let _guard = guard;
                 dispatcher.apply(now, Effect::RestartCapture);
+                marker.mark();
                 loop {
                     let event = if let Some(d) = dispatcher.policy.next_deadline() {
                         match rx.recv_timeout(d.saturating_sub(clock.now())) {
@@ -164,10 +185,35 @@ impl Worker {
                         e
                     };
                     dispatcher.dispatch(clock.now(), event);
+                    marker.mark();
                 }
             })
             .map_err(|_| WorkerError::Stopped)?;
-        Ok(Self { tx, history, alive })
+        Ok(Self {
+            tx,
+            history,
+            alive,
+            progress,
+        })
+    }
+    /// Real time since the policy thread last finished handling an event.
+    /// Supervisors send ticks with `try_submit` so an idle thread keeps progressing.
+    pub fn idle_for(&self) -> Duration {
+        let last = Duration::from_nanos(self.progress.nanos.load(Ordering::Acquire));
+        self.progress.origin.elapsed().saturating_sub(last)
+    }
+    /// Never blocks. Use from supervisors that must not wait on a hung thread.
+    pub fn try_submit(&self, event: Event) -> Result<(), WorkerError> {
+        if matches!(
+            event,
+            Event::AuthorizedPause(_) | Event::AuthorizedMeeting(_)
+        ) {
+            return Err(WorkerError::Unauthorized);
+        }
+        self.tx.try_send(event).map_err(|e| match e {
+            TrySendError::Full(_) => WorkerError::Busy,
+            TrySendError::Disconnected(_) => WorkerError::Stopped,
+        })
     }
     /// False once the policy thread has exited. Supervisors must then lock directly.
     pub fn running(&self) -> bool {

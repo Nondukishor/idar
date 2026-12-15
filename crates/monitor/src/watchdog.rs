@@ -89,8 +89,10 @@ impl Drop for Supervisor {
 }
 
 impl Watchdog {
-    /// Poll at a quarter of the limit. If the policy worker has stopped, call
-    /// `fallback` once (it must request a native lock directly) and exit.
+    /// Poll at a quarter of the limit, never blocking on the policy queue.
+    /// If the policy thread has exited, or has not finished an event within
+    /// `limit` despite ticks, call `fallback` once (it must request a native
+    /// lock directly) and exit.
     pub fn spawn(
         mut self,
         clock: impl Clock + Send + 'static,
@@ -107,14 +109,17 @@ impl Watchdog {
                         Err(RecvTimeoutError::Timeout) => {}
                         _ => return,
                     }
-                    let delivered = match self.check(clock.now()) {
-                        Some(event) => worker.submit(event).is_ok(),
-                        None => true,
-                    };
-                    if !delivered || !worker.running() {
+                    if !worker.running() || worker.idle_for() > self.limit {
                         fallback();
                         return;
                     }
+                    if let Some(event) = self.check(clock.now())
+                        && worker.try_submit(event).is_err()
+                    {
+                        // Retry the same episode on the next poll.
+                        self.reported = None;
+                    }
+                    let _ = worker.try_submit(Event::Tick);
                 }
             })
             .map_err(|_| WorkerError::Stopped)?;
