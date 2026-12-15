@@ -434,9 +434,7 @@ export function App() {
 														? `${status.recognitionProfile} · `
 														: ""}
 													{live.dryRun ? "Dry-run lock" : "Real lock"} ·
-													Liveness {live.liveness ? "on" : "unavailable"} ·
-													Match threshold {live.threshold}
-													{!status.distribution && " (uncalibrated)"}
+													Liveness {live.liveness ? "on" : "unavailable"}
 												</p>
 											)}
 											<div className="actions">

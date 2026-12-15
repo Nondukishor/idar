@@ -393,12 +393,15 @@ it("shows verification and safety details without development labels", async () 
 	render(<App />);
 	await screen.findByText("Protection is on");
 	expect(screen.queryByText(/Development build|Development mode/i)).toBeNull();
-	expect(screen.getByText(/Match threshold .*uncalibrated/)).toBeTruthy();
+	expect(screen.queryByText(/match threshold|0\.363|uncalibrated/i)).toBeNull();
 	expect(screen.getByText(/Dry-run lock · Liveness unavailable/)).toBeTruthy();
 	expect(screen.getByText("Just now")).toBeTruthy();
 	expect(screen.queryByText("Turn on protection")).toBeNull();
 	expect(screen.queryByText("Resume monitoring")).toBeNull();
 	fireEvent.click(button("Diagnostics"));
+	expect(
+		screen.getByText("Recognition models").nextElementSibling?.textContent,
+	).toBe("Loaded · match threshold 0.363 (uncalibrated)");
 	expect(
 		screen.getByText("Passive liveness").nextElementSibling?.textContent,
 	).toBe("Unavailable · monitoring without liveness checks");

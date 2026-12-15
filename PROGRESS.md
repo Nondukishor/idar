@@ -535,3 +535,7 @@ used in these checks. Other platforms remain deferred.
 Removed the development labels from the sidebar and live status. The
 version, lock mode, liveness and uncalibrated threshold remain visible.
 Frontend lint, tests, type checking, DMG build and checksum passed.
+
+The dashboard now shows lock mode and liveness. Diagnostics retains the
+match threshold and calibration status. Regression tests, lint, type
+checking and the Apple Silicon DMG build and checksum passed.
