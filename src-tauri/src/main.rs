@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
 mod enroll;
+#[cfg(target_os = "macos")]
+mod mac;
 mod monitor;
 #[cfg(any(windows, target_os = "macos"))]
 mod platform;
@@ -58,6 +60,7 @@ fn access<T>(app: &AppHandle, f: impl FnOnce(&mut DesktopStore) -> std::io::Resu
     f(guard.as_mut().ok_or(STORE_ERROR)?).map_err(|_| STORE_ERROR)
 }
 fn save(app: &AppHandle, change: Change) -> Reply<()> {
+    #[cfg(not(target_os = "macos"))]
     if matches!(change, Change::Profile(_) | Change::Shield(_)) {
         let meeting = app.state::<shield::Meeting>();
         let deadline = meeting.0.lock().map_err(|_| STORE_ERROR)?;
@@ -112,6 +115,9 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         armed: monitor::armed(&app),
         monitor: live,
         restore_error: monitor::failure(&app),
+        #[cfg(target_os = "macos")]
+        meeting_seconds: monitor::meeting_seconds(&app),
+        #[cfg(not(target_os = "macos"))]
         meeting_seconds: app
             .state::<shield::Meeting>()
             .remaining()?
@@ -181,6 +187,32 @@ async fn test_verification(window: WebviewWindow) -> Reply<()> {
     authorize(window, Operation::TestVerification).await
 }
 #[tauri::command]
+async fn list_cameras(app: AppHandle) -> Reply<Vec<(String, String)>> {
+    #[cfg(target_os = "macos")]
+    return mac::cameras(&app);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Camera selection requires macOS.")
+    }
+}
+#[tauri::command]
+async fn select_camera(window: WebviewWindow, id: String) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let app = window.app_handle();
+        let _guard = mac::idle(app)?;
+        authorize(window.clone(), Operation::SelectCamera).await?;
+        let index = mac::resolve_camera(Some(&id), mac::cameras(app)?)?;
+        save(app, Change::Camera(index))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, id);
+        Err("Camera selection requires macOS.")
+    }
+}
+#[tauri::command]
 fn enrollment_status(app: AppHandle) -> Reply<enroll::Report> {
     enroll::report(&app)
 }
@@ -189,11 +221,15 @@ async fn begin_enrollment(app: AppHandle, preview: enroll::Preview) -> Reply<()>
     if monitor::armed(&app) {
         return Err("Turn off protection before enrolling. Both need the camera.");
     }
+    #[cfg(target_os = "macos")]
+    let _guard = mac::idle(&app)?;
     let consent = access(&app, DesktopStore::snapshot)?.consent;
     enroll::begin(app, consent, preview).await
 }
 #[tauri::command]
 async fn commit_enrollment(app: AppHandle) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    let _guard = mac::transition()?;
     enroll::commit(app.clone()).await?;
     save(&app, Change::Record(Code::EnrollmentSaved))
 }
@@ -206,15 +242,30 @@ async fn delete_enrollment(app: AppHandle) -> Reply<()> {
     if monitor::armed(&app) {
         return Err("Turn off protection before deleting your enrollment.");
     }
+    #[cfg(target_os = "macos")]
+    let _guard = mac::idle(&app)?;
     enroll::delete(&app).await?;
     save(&app, Change::Record(Code::EnrollmentDeleted))
 }
 #[tauri::command]
 fn set_consent(app: AppHandle, enabled: bool) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    let _guard = mac::transition()?;
+    #[cfg(target_os = "macos")]
+    if !enabled {
+        if monitor::armed(&app) || access(&app, DesktopStore::snapshot)?.protection.is_some() {
+            return Err(
+                "Turn off protection with Touch ID or password before withdrawing consent.",
+            );
+        }
+        enroll::cancel(&app)?;
+    }
     save(&app, Change::Consent(enabled))
 }
 #[tauri::command]
 async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    let _guard = mac::idle(window.app_handle())?;
     if monitor::armed(window.app_handle()) {
         return Err(
             "Turn off protection before changing the profile. It applies when protection starts.",
@@ -328,6 +379,8 @@ async fn arm(app: AppHandle, dry_run: bool) -> Reply<()> {
 #[tauri::command]
 async fn disarm(window: WebviewWindow) -> Reply<()> {
     let app = window.app_handle();
+    #[cfg(target_os = "macos")]
+    let _guard = mac::transition()?;
     let remembered = access(app, DesktopStore::snapshot)?.protection.is_some();
     if !monitor::armed(app) && !remembered {
         return Ok(());
@@ -399,6 +452,8 @@ fn main() {
     builder
         .invoke_handler(tauri::generate_handler![
             get_status,
+            list_cameras,
+            select_camera,
             shield::list_shield_apps,
             shield::set_shield,
             shield::set_meeting,
@@ -427,6 +482,7 @@ fn main() {
             let item =
                 |id: &str, label: &str, on| MenuItem::with_id(app, id, label, on, None::<&str>);
             let status = item("status", "Protection off", false)?;
+            #[cfg(not(target_os = "macos"))]
             app.manage(shield::Meeting::default());
             app.manage(enroll::Enroller::default());
             app.manage(monitor::Monitor::default());
@@ -506,6 +562,8 @@ fn main() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
                 && window.hide().is_ok()
             {
+                #[cfg(target_os = "macos")]
+                let _ = enroll::cancel(window.app_handle());
                 api.prevent_close();
             }
         })

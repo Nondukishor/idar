@@ -573,3 +573,34 @@ fn development_liveness_accepts_only_unavailable() {
     assert_eq!(p.step(ms(10), sample(10, stranger)), RequestLock);
     assert_eq!(p.status().reason, Some(Reason::Replacement));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_meeting_keeps_spoof_camera_and_identity_checks_and_can_end_early() {
+    let meeting = || {
+        let mut p = shield_policy();
+        p.step(ms(20), AuthorizedMeeting(ms(4000)));
+        assert!(p.status().meeting_until.is_some());
+        p
+    };
+    let mut spoof = owner();
+    spoof.liveness = Some(evidence(30, Liveness::Spoof));
+    let mut stranger = owner();
+    stranger.identity = Identity::Unknown;
+    for (event, reason) in [
+        (CameraFailed, Reason::CameraFailed),
+        (sample(30, spoof), Reason::Spoof),
+        (sample(30, stranger), Reason::Replacement),
+    ] {
+        let mut p = meeting();
+        assert_eq!(p.step(ms(30), event), RequestLock);
+        assert_eq!(p.status().reason, Some(reason));
+        assert!(p.status().meeting_until.is_none());
+    }
+    let mut p = meeting();
+    p.step(ms(30), extra(30));
+    p.step(ms(40), EndMeeting);
+    assert!(p.status().meeting_until.is_none());
+    p.step(ms(50), extra(50));
+    assert_eq!(p.step(ms(200), Tick), Cover);
+}

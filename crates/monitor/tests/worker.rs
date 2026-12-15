@@ -371,3 +371,113 @@ fn pause_needs_scoped_verification_and_a_verified_owner() {
     );
     assert!(rx.try_recv().is_err());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_meeting_requires_fresh_scoped_verification() {
+    use fs_platform::{Authorizer, Operation};
+    let (worker, _rx) = start(false, 10000);
+    let denied: Authorizer = std::sync::Arc::new(|op| {
+        assert_eq!(op, Operation::Meeting(Duration::from_secs(900)));
+        Box::pin(std::future::ready(Err(PlatformError::RequestFailed)))
+    });
+    for minutes in [0, 61] {
+        assert_eq!(
+            now(worker.request_meeting(&denied, minutes)),
+            Err(WorkerError::Configuration)
+        );
+    }
+    assert_eq!(
+        now(worker.request_meeting(&denied, 15)),
+        Err(WorkerError::Unauthorized)
+    );
+    assert!(worker.status().unwrap().meeting_until.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_worker_resumes_shield_after_meeting_and_waits_for_live_owner() {
+    use fs_security::{Health, Identity, LivenessEvidence, Observation};
+    use std::sync::Arc;
+    struct Panels(Sender<bool>);
+    impl fs_platform::shield::Shield for Panels {
+        fn cover(&mut self) -> Result<(), PlatformError> {
+            self.0.send(true).unwrap();
+            Ok(())
+        }
+        fn failed(&self) -> bool {
+            false
+        }
+        fn uncover(&mut self) {
+            self.0.send(false).unwrap();
+        }
+    }
+    let (events, rx) = channel();
+    let (panels, changes) = channel();
+    let hooks = || Hooks {
+        notices: events.clone(),
+        fail: false,
+    };
+    let clock = Instant::now();
+    let ms = Duration::from_millis;
+    let worker = Worker::spawn_with_shield(
+        clock,
+        Settings {
+            profile: Profile::Balanced,
+            startup: ms(3000),
+            freshness: ms(1000),
+            restore_after: Some(ms(100)),
+            bystander: ms(50),
+            confirmation: ms(3000),
+            retry_delay: ms(100),
+            attempts: 2,
+            max_pause: ms(500),
+            allow_unavailable_liveness: false,
+        },
+        hooks(),
+        hooks(),
+        Some(Box::new(Panels(panels))),
+    )
+    .unwrap();
+    expect(&rx, Notice::Start);
+    let sample = |sequence, additional_faces| {
+        let captured = clock.elapsed();
+        worker
+            .submit(Event::Sample {
+                captured,
+                sequence,
+                observation: Observation {
+                    track_id: 8,
+                    identity: Identity::Owner,
+                    quality_ok: true,
+                    fresh: true,
+                    health: Health::Healthy,
+                    additional_faces,
+                    liveness: Some(LivenessEvidence {
+                        captured,
+                        sequence,
+                        track_id: 8,
+                        verdict: fs_face_engine::Liveness::Live,
+                    }),
+                },
+            })
+            .unwrap();
+    };
+    let authorize: fs_platform::Authorizer = Arc::new(|op| {
+        assert_eq!(op, fs_platform::Operation::Meeting(Duration::from_secs(60)));
+        Box::pin(std::future::ready(Ok(())))
+    });
+    sample(1, 0);
+    now(worker.request_meeting(&authorize, 1)).unwrap();
+    sample(2, 1);
+    assert!(changes.recv_timeout(ms(120)).is_err());
+    assert!(worker.status().unwrap().meeting_until.is_some());
+    worker.submit(Event::EndMeeting).unwrap();
+    sample(3, 1);
+    assert!(changes.recv_timeout(ms(500)).unwrap());
+    sample(4, 0);
+    assert!(changes.recv_timeout(ms(130)).is_err());
+    sample(5, 0);
+    assert!(!changes.recv_timeout(ms(500)).unwrap());
+    assert!(rx.try_recv().is_err());
+}

@@ -9,7 +9,7 @@ use super::{
     PlatformError, Shield,
     hide::{App, Hider},
 };
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use std::time::Instant;
 
@@ -66,13 +66,13 @@ impl MacShield {
 }
 impl Shield for MacShield {
     fn cover(&mut self) -> Result<(), PlatformError> {
-        self.0.cover(running(), Instant::now())
+        autoreleasepool(|_| self.0.cover(running(), Instant::now()))
     }
     fn failed(&self) -> bool {
-        self.0.exposed(&running(), Instant::now())
+        autoreleasepool(|_| self.0.exposed(&running(), Instant::now()))
     }
     fn uncover(&mut self) {
-        self.0.uncover()
+        autoreleasepool(|_| self.0.uncover())
     }
 }
 
@@ -83,5 +83,8 @@ impl Shield for MacShield {
 fn lists_running_bundles() {
     let apps = running_apps().unwrap();
     assert!(!apps.is_empty());
-    assert!(apps.iter().all(|p| p.starts_with('/') && p.ends_with(".app")));
+    assert!(
+        apps.iter()
+            .all(|p| p.starts_with('/') && p.ends_with(".app"))
+    );
 }

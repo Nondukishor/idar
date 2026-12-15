@@ -33,6 +33,8 @@ pub type Authorizer = std::sync::Arc<dyn Fn(Operation) -> Verification + Send + 
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Operation {
+    #[cfg(target_os = "macos")]
+    SelectCamera,
     BeginEnrollment,
     SaveEnrollment,
     DeleteEnrollment,

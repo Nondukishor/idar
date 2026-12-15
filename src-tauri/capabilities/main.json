@@ -6,6 +6,8 @@
  "description": "Local dashboard commands only",
  "permissions": [
   "allow-get-status",
+  "allow-list-cameras",
+  "allow-select-camera",
   "allow-list-shield-apps",
   "allow-set-shield",
   "allow-set-meeting",

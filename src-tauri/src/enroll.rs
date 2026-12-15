@@ -162,7 +162,11 @@ pub(crate) fn model_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
 }
 pub(crate) fn missing(app: &AppHandle) -> Vec<&'static str> {
     let dir = model_dir(app);
-    [RUNTIME, DETECTOR, RECOGNIZER]
+    #[cfg(target_os = "macos")]
+    let required = [RUNTIME, DETECTOR, RECOGNIZER, LIVENESS, BANDS];
+    #[cfg(not(target_os = "macos"))]
+    let required = [RUNTIME, DETECTOR, RECOGNIZER];
+    required
         .into_iter()
         .filter(|f| !dir.as_ref().is_some_and(|d| d.join(f).is_file()))
         .collect()
@@ -208,11 +212,14 @@ mod live {
             min_pair_cosine: 0.5,
             min_sharpness: 15.,
             max_age: Duration::from_millis(400),
-            require_liveness: false,
+            require_liveness: cfg!(target_os = "macos"),
         }
     }
     fn hint(e: &EnrollmentError) -> &'static str {
         match e {
+            EnrollmentError::Liveness => {
+                "Liveness could not be confirmed. Face the camera in even light."
+            }
             EnrollmentError::FaceCount => "Make sure only your face is in view.",
             EnrollmentError::Quality => "Move closer, face the camera and improve the light.",
             EnrollmentError::Inconsistent => {
@@ -238,6 +245,12 @@ mod live {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn pending(app: &AppHandle) -> Reply<bool> {
+        let state = app.state::<Enroller>();
+        let shared = state.shared.lock().map_err(|_| BUSY)?;
+        Ok(matches!(shared.phase, Phase::Capturing | Phase::Ready))
+    }
     pub async fn begin(app: AppHandle, consent: bool, preview: Preview) -> Reply<()> {
         if !consent {
             return Err("Record camera consent before enrolling.");
@@ -249,6 +262,7 @@ mod live {
                 return Err("Enrollment is already running.");
             }
             *s = Shared::default();
+            state.cancel.store(false, Ordering::Release);
         }
         if !missing(&app).is_empty() {
             return Err("Model files are missing. See the folder shown on this page.");
@@ -261,6 +275,15 @@ mod live {
         })?;
         let recognizer = SFace::load(&runtime, &dir.join(RECOGNIZER))
             .map_err(|_| "The recognition model failed verification against the manifest.")?;
+        #[cfg(target_os = "macos")]
+        let liveness = Some(crate::monitor::load_liveness(&runtime, &dir)?);
+        #[cfg(windows)]
+        let liveness = None;
+        let models = Models {
+            detector,
+            recognizer,
+            liveness,
+        };
         let candidate = platform::vault(&app)?
             .begin(quality())
             .await
@@ -272,25 +295,41 @@ mod live {
             })?;
         {
             let mut s = state.shared.lock().map_err(|_| BUSY)?;
+            if state.cancel.load(Ordering::Acquire) {
+                return Err("Enrollment canceled. The camera stayed off.");
+            }
             s.phase = Phase::Capturing;
             s.hint = Some("Waiting for camera access…");
         }
-        state.cancel.store(false, Ordering::Release);
         let shared = state.shared.clone();
         let cancel = state.cancel.clone();
         std::thread::Builder::new()
             .name("enrollment".into())
-            .spawn(move || capture(shared, cancel, candidate, detector, recognizer, preview))
-            .map_err(|_| "Enrollment could not start.")?;
+            .spawn({
+                let app = app.clone();
+                move || capture(app, shared, cancel, candidate, models, preview)
+            })
+            .map_err(|_| {
+                if let Ok(mut s) = state.shared.lock() {
+                    *s = Shared::default();
+                }
+                "Enrollment could not start."
+            })?;
         Ok(())
     }
 
+    struct Models {
+        detector: YuNet,
+        recognizer: SFace,
+        liveness: Option<Box<dyn fs_face_engine::LivenessDetector + Send>>,
+    }
+
     fn capture(
+        _app: AppHandle,
         shared: Arc<Mutex<Shared>>,
         cancel: Arc<AtomicBool>,
         mut candidate: Candidate,
-        mut detector: YuNet,
-        mut recognizer: SFace,
+        mut models: Models,
         preview: Preview,
     ) {
         let update = |f: &mut dyn FnMut(&mut Shared)| {
@@ -304,9 +343,21 @@ mod live {
                 s.hint = Some(text);
             })
         };
+        if cancel.load(Ordering::Acquire) {
+            return update(&mut |s| *s = Shared::default());
+        }
         if native::request_access(Duration::from_secs(120)).is_err() {
             return fail(platform::CAMERA_DENIED);
         }
+        if cancel.load(Ordering::Acquire) {
+            return update(&mut |s| *s = Shared::default());
+        }
+        #[cfg(target_os = "macos")]
+        let index = match crate::mac::camera(&_app) {
+            Ok(id) => id,
+            Err(e) => return fail(e),
+        };
+        #[cfg(windows)]
         let Some(index) = native::devices()
             .ok()
             .and_then(|d| d.into_iter().next())
@@ -351,7 +402,7 @@ mod live {
             // Detection for the boxes is display-only; enrollment detects again.
             if last_preview.is_none_or(|t| t.elapsed() >= Duration::from_millis(66))
                 && let Some(bytes) =
-                    preview_bytes(&frame, &detector.detect(&frame).unwrap_or_default())
+                    preview_bytes(&frame, &models.detector.detect(&frame).unwrap_or_default())
             {
                 last_preview = Some(Instant::now());
                 let _ = preview.send(InvokeResponseBody::Raw(bytes));
@@ -363,9 +414,12 @@ mod live {
             match candidate.collect(
                 &frame,
                 || origin.elapsed(),
-                &mut detector,
-                &mut recognizer,
-                None,
+                &mut models.detector,
+                &mut models.recognizer,
+                models
+                    .liveness
+                    .as_mut()
+                    .map(|check| check.as_mut() as &mut dyn fs_face_engine::LivenessDetector),
             ) {
                 Ok(n) => {
                     count = n;
@@ -385,6 +439,10 @@ mod live {
         // Dropping the stream ends capture before the candidate is offered.
         drop(stream);
         if let Ok(mut s) = shared.lock() {
+            if cancel.load(Ordering::Acquire) {
+                *s = Shared::default();
+                return;
+            }
             s.phase = Phase::Ready;
             s.hint = Some("Samples collected. The camera is off.");
             s.candidate = Some(candidate);

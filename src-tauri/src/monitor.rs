@@ -4,9 +4,7 @@
 //! (macOS) or calls `LockWorkStation` (Windows), and is confirmed only by the
 //! OS lock notification. In dry-run
 //! mode it instead records an event and is confirmed as a simulated session
-//! lock, so nothing is locked. Liveness is unavailable and
-//! accepted only through the policy's development flag, which release
-//! builds refuse. The owner threshold is an uncalibrated development value.
+//! lock. macOS dry runs also simulate app hiding. The owner threshold is experimental.
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -207,7 +205,10 @@ mod live {
         }
     }
 
-    fn load_liveness(runtime: &Path, dir: &Path) -> Reply<Box<dyn LivenessDetector + Send>> {
+    pub(crate) fn load_liveness(
+        runtime: &Path,
+        dir: &Path,
+    ) -> Reply<Box<dyn LivenessDetector + Send>> {
         let bands = std::fs::read_to_string(dir.join(BANDS))
             .ok()
             .and_then(|t| parse_bands(&t))
@@ -217,7 +218,7 @@ mod live {
         Ok(Box::new(model))
     }
 
-    fn settings(preference: Preference, liveness: bool) -> Settings {
+    pub(crate) fn settings(preference: Preference, liveness: bool) -> Settings {
         let ms = Duration::from_millis;
         let (profile, freshness) = match preference {
             Preference::Strict => (Profile::Strict, ms(400)),
@@ -228,7 +229,7 @@ mod live {
             // Covers camera start-up and the first match after arming or unlock.
             startup: ms(10_000),
             freshness,
-            // No shield adapter on macOS: an additional face is handled by lock.
+            // Default to lock until a verified shield configuration is attached.
             restore_after: None,
             bystander: ms(1000),
             // The OS lock notification can take a moment after the shortcut.
@@ -241,12 +242,30 @@ mod live {
         }
     }
 
+    pub(crate) fn template_error(e: StoreError) -> &'static str {
+        match e {
+            StoreError::Missing => "Enroll your face before turning on protection.",
+            StoreError::Corrupt | StoreError::InvalidEnrollment => {
+                "The saved enrollment is unreadable. Replace it in Setup."
+            }
+            _ => platform::STORE_LOCKED,
+        }
+    }
+
     pub async fn arm(
         app: AppHandle,
         consent: bool,
         preference: Preference,
         dry_run: bool,
     ) -> Reply<()> {
+        #[cfg(target_os = "macos")]
+        let _guard = crate::mac::idle(&app)?;
+        #[cfg(target_os = "macos")]
+        let local = crate::access(&app, DesktopStore::snapshot)?;
+        #[cfg(target_os = "macos")]
+        if local.profile != preference || local.consent != consent {
+            return Err("Settings changed. Start protection again.");
+        }
         if !consent {
             return Err("Record camera consent before turning on protection.");
         }
@@ -262,8 +281,10 @@ mod live {
             return Err(NO_LIVENESS);
         }
         let vault = platform::vault(&app)?;
+        #[cfg(target_os = "macos")]
+        let camera_app = app.clone();
         // Model checks, the template read and the camera prompt can block.
-        let (engine, device) = tauri::async_runtime::spawn_blocking(move || {
+        let (engine, device, settings, shield) = tauri::async_runtime::spawn_blocking(move || {
             let runtime = dir.join(RUNTIME);
             let detector = YuNet::load(&runtime, &dir.join(DETECTOR), DETECTION)
                 .map_err(|_| "The detector or ONNX Runtime failed verification.")?;
@@ -273,28 +294,37 @@ mod live {
                 true => Some(load_liveness(&runtime, &dir)?),
                 false => None,
             };
+            let settings = settings(preference, liveness.is_some());
+            #[cfg(target_os = "macos")]
+            let (settings, shield) = {
+                let mut settings = settings;
+                let approved =
+                    preference == Preference::Balanced && vault.shield_approved(&local.shield);
+                let shield =
+                    crate::mac::configure_shield(&mut settings, local.shield, dry_run, approved)?;
+                (settings, shield)
+            };
+            #[cfg(windows)]
+            let shield = None;
             if !dry_run {
                 platform::lock_access()?;
             }
-            let (templates, _) = vault.load().map_err(|e| match e {
-                StoreError::Missing => "Enroll your face before turning on protection.",
-                StoreError::Corrupt | StoreError::InvalidEnrollment => {
-                    "The saved enrollment is unreadable. Replace it in Setup."
-                }
-                _ => platform::STORE_LOCKED,
-            })?;
+            let (templates, _) = vault.load().map_err(template_error)?;
             let matcher = Matcher::development(templates).map_err(
                 |_| "The saved enrollment does not match this model. Replace it in Setup.",
             )?;
             native::request_access(Duration::from_secs(120))
                 .map_err(|_| platform::CAMERA_DENIED)?;
+            #[cfg(target_os = "macos")]
+            let device = crate::mac::camera(&camera_app)?;
+            #[cfg(windows)]
             let device = native::devices()
                 .ok()
                 .and_then(|d| d.into_iter().next())
                 .map(|(id, _)| id)
                 .ok_or("No camera was found.")?;
             let engine = Engine::new(detector, recognizer, liveness, matcher, Gates::DEVELOPMENT);
-            Ok::<_, &'static str>((engine, device))
+            Ok::<_, &'static str>((engine, device, settings, shield))
         })
         .await
         .map_err(|_| "Protection could not start.")??;
@@ -305,7 +335,7 @@ mod live {
             return Err("Protection is already on.");
         }
         let liveness = engine.has_liveness();
-        let settings = settings(preference, liveness);
+
         let origin = Instant::now();
         let (tx, rx) = channel();
         let locker = if dry_run {
@@ -313,13 +343,14 @@ mod live {
         } else {
             Locker::Real(tx.clone())
         };
-        let worker = Worker::spawn(origin, settings, locker, Hooks(tx.clone())).map_err(|_| {
-            if liveness {
-                "Protection could not start."
-            } else {
-                NO_LIVENESS
-            }
-        })?;
+        let worker = Worker::spawn_with_shield(origin, settings, locker, Hooks(tx.clone()), shield)
+            .map_err(|_| {
+                if liveness {
+                    "Protection could not start."
+                } else {
+                    NO_LIVENESS
+                }
+            })?;
         let beats = Beats::default();
         let mut watchdog = Watchdog::new(WATCHDOG, origin.elapsed()).ok_or(BUSY)?;
         watchdog.capture = beats.capture.clone();
@@ -458,6 +489,65 @@ mod live {
         Ok(slot.as_ref().ok_or("Protection is off.")?.worker.clone())
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn meeting_seconds(app: &AppHandle) -> u64 {
+        let state = app.state::<Monitor>();
+        let Ok(slot) = state.0.lock() else { return 0 };
+        let Some(armed) = slot.as_ref() else { return 0 };
+        armed
+            .worker
+            .status()
+            .and_then(|s| s.meeting_until)
+            .map_or(0, |end| {
+                end.saturating_sub(armed.origin.elapsed())
+                    .as_secs_f64()
+                    .ceil() as u64
+            })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub async fn meeting(app: &AppHandle, minutes: u16) -> Reply<()> {
+        let worker = worker(app)?;
+        if minutes == 0 {
+            worker.try_submit(Event::EndMeeting).map_err(|_| BUSY)?;
+        } else {
+            let local = crate::access(app, DesktopStore::snapshot)?;
+            if minutes > 60 || local.profile != Preference::Balanced || local.shield.apps.is_empty()
+            {
+                return Err("Choose Balanced, a saved app and a duration of 1 to 60 minutes.");
+            }
+            if !worker
+                .status()
+                .is_some_and(|s| s.state == State::Verified && s.meeting_until.is_none())
+            {
+                return Err("Start a meeting only when verified and no meeting is active.");
+            }
+            worker
+                .request_meeting(&crate::authorizer(app), minutes)
+                .await
+                .map_err(|e| match e {
+                    fs_monitor::WorkerError::Unauthorized => CANCELED,
+                    _ => BUSY,
+                })?;
+        }
+        // The worker can refuse if trust changed during the native prompt.
+        tauri::async_runtime::spawn_blocking(move || {
+            let end = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < end && worker.running() {
+                if worker
+                    .status()
+                    .is_some_and(|s| s.meeting_until.is_some() == (minutes != 0))
+                {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err("The meeting change was not confirmed. Check protection status.")
+        })
+        .await
+        .map_err(|_| BUSY)?
+    }
+
     /// Pause for `minutes` after fresh Touch ID or password verification.
     /// The camera turns off and protection resumes by itself when the time is up.
     pub async fn pause(app: &AppHandle, minutes: u64) -> Reply<()> {
@@ -560,6 +650,7 @@ mod live {
     }
     fn tray_text(s: State) -> &'static str {
         match s {
+            State::Shielded => "Privacy shield active",
             State::Starting => "Protection on · Looking for you",
             State::Verified => "Protection on · Verified",
             State::Uncertain => "Protection on · Not sure it's you",
@@ -658,6 +749,11 @@ mod live {
             let state = status.state;
             let left = status
                 .pause_remaining(self.origin.elapsed())
+                .or_else(|| {
+                    status
+                        .meeting_until
+                        .map(|end| end.saturating_sub(self.origin.elapsed()))
+                })
                 .map(|d| d.as_secs_f64().ceil() as u64);
             let previous = self.shown.map(|(s, _)| s);
             if self.shown == Some((state, left)) {
@@ -667,7 +763,15 @@ mod live {
             if previous == Some(State::Paused) && state != State::Paused {
                 let _ = crate::save(&self.app, Change::Record(Code::ProtectionResumed));
             }
-            match left.filter(|_| state == State::Paused) {
+            match left {
+                Some(seconds) if status.meeting_until.is_some() => {
+                    let time = clock(seconds);
+                    crate::Tray::show(
+                        &self.app,
+                        &format!("{} · Meeting {time}", tray_text(state)),
+                        Some(&format!("Meeting {time}")),
+                    );
+                }
                 Some(left) => {
                     let left = clock(left);
                     crate::Tray::show(

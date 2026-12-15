@@ -118,3 +118,33 @@ impl MacEnrollment {
         protected::commit(&self.vault, self.candidate).await
     }
 }
+
+// A separate Keychain item binds explicit consent to the exact list and timing.
+// Editing desktop.json alone must never authorize hiding an application.
+fn shield_item() -> PasswordOptions {
+    let mut options = PasswordOptions::new_generic_password(SERVICE, "approved-shield-v1");
+    options.set_access_synchronized(Some(false));
+    options
+}
+
+impl MacVault {
+    pub fn approve_shield(&self, prefs: &crate::desktop::ShieldPrefs) -> Result<(), StoreError> {
+        if !prefs.valid() {
+            return Err(Corrupt);
+        }
+        if prefs.apps.is_empty() {
+            return match delete_generic_password_options(shield_item()) {
+                Err(e) if e.code() != NOT_FOUND => Err(Unavailable),
+                _ => Ok(()),
+            };
+        }
+        let data = serde_json::to_vec(prefs).map_err(|_| Corrupt)?;
+        set_generic_password_options(&data, shield_item()).map_err(|_| Unavailable)
+    }
+    pub fn shield_approved(&self, prefs: &crate::desktop::ShieldPrefs) -> bool {
+        prefs.valid()
+            && !prefs.apps.is_empty()
+            && generic_password(shield_item())
+                .is_ok_and(|data| serde_json::to_vec(prefs).is_ok_and(|expected| expected == data))
+    }
+}

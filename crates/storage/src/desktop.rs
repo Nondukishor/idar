@@ -133,6 +133,9 @@ pub struct Remembered {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Snapshot {
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_id: Option<String>,
     #[serde(default)]
     pub shield: ShieldPrefs,
     #[serde(default)]
@@ -148,6 +151,8 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             version: 1,
+            #[cfg(target_os = "macos")]
+            camera_id: None,
             shield: ShieldPrefs::default(),
             protection: None,
             consent: false,
@@ -159,6 +164,8 @@ impl Default for Snapshot {
 }
 
 pub enum Change {
+    #[cfg(target_os = "macos")]
+    Camera(String),
     Consent(bool),
     Profile(Profile),
     Shield(ShieldPrefs),
@@ -191,6 +198,14 @@ impl Snapshot {
                 } else {
                     Code::ConsentRevoked
                 }
+            }
+            #[cfg(target_os = "macos")]
+            Change::Camera(id) => {
+                if id.is_empty() || id.len() > 1024 || id.chars().any(char::is_control) {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                self.camera_id = Some(id);
+                return Ok(());
             }
             Change::Shield(prefs) => {
                 if !prefs.valid() {
@@ -372,6 +387,27 @@ mod tests {
         assert!(
             serde_json::from_str::<Vec<Entry>>(r#"[{"at":1,"code":"opened","reason":"bogus"}]"#)
                 .is_err()
+        );
+    }
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_camera_persists_without_exporting_device_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = DesktopStore::open(dir.path().into()).unwrap();
+        assert!(store.snapshot().unwrap().camera_id.is_none());
+        assert!(store.update(Change::Camera(String::new())).is_err());
+        store
+            .update(Change::Camera("private-device".into()))
+            .unwrap();
+        let mut reopened = DesktopStore::open(dir.path().into()).unwrap();
+        assert_eq!(
+            reopened.snapshot().unwrap().camera_id.as_deref(),
+            Some("private-device")
+        );
+        assert!(
+            !std::fs::read_to_string(reopened.export().unwrap())
+                .unwrap()
+                .contains("private-device")
         );
     }
     #[test]

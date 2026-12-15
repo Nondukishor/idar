@@ -1,6 +1,8 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "get_status",
+        "list_cameras",
+        "select_camera",
         "list_shield_apps",
         "set_shield",
         "set_meeting",

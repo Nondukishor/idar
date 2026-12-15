@@ -1,10 +1,14 @@
-//! Development controls only. The desktop does not arm a worker.
+//! macOS uses live policy state. The Windows simulation keeps a separate timer.
 use super::*;
 use fs_storage::desktop::ShieldPrefs;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
+use std::time::Instant;
 
+#[cfg(not(target_os = "macos"))]
 #[derive(Default)]
 pub struct Meeting(pub(super) Mutex<Option<Instant>>);
+#[cfg(not(target_os = "macos"))]
 impl Meeting {
     pub fn remaining(&self) -> Reply<Duration> {
         Ok(self
@@ -35,6 +39,8 @@ pub async fn set_shield(window: WebviewWindow, prefs: ShieldPrefs, consent: bool
         return Err("Check the selection, timing and consent.");
     }
     let app = window.app_handle();
+    #[cfg(target_os = "macos")]
+    let _guard = mac::idle(app)?;
     let saved = access(app, DesktopStore::snapshot)?.shield;
     if prefs.apps.iter().any(|path| !saved.apps.contains(path)) {
         let running = list_shield_apps().await?;
@@ -47,9 +53,20 @@ pub async fn set_shield(window: WebviewWindow, prefs: ShieldPrefs, consent: bool
         }
     }
     authorize(window.clone(), Operation::ConfigureShield).await?;
+    #[cfg(target_os = "macos")]
+    fs_storage::MacVault::default()
+        .approve_shield(&prefs)
+        .map_err(|_| "Could not save shield consent in Keychain. Verify and save again.")?;
     save(app, Change::Shield(prefs))
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn set_meeting(window: WebviewWindow, minutes: u16) -> Reply<()> {
+    monitor::meeting(window.app_handle(), minutes).await
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub async fn set_meeting(window: WebviewWindow, minutes: u16) -> Reply<()> {
     if minutes > 60 {
@@ -109,5 +126,9 @@ pub async fn set_meeting(window: WebviewWindow, minutes: u16) -> Reply<()> {
 #[tauri::command]
 pub async fn simulate_shield(app: AppHandle) -> Reply<String> {
     let local = access(&app, DesktopStore::snapshot)?;
-    demo::shield(&local, app.state::<Meeting>().remaining()?).map(str::to_owned)
+    #[cfg(target_os = "macos")]
+    let remaining = Duration::from_secs(monitor::meeting_seconds(&app));
+    #[cfg(not(target_os = "macos"))]
+    let remaining = app.state::<Meeting>().remaining()?;
+    demo::shield(&local, remaining).map(str::to_owned)
 }

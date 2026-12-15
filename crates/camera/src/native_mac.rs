@@ -62,17 +62,36 @@ pub fn request_access(timeout: Duration) -> Result<(), CameraError> {
     }
 }
 
-/// The system default video camera, as (unique ID, name).
+/// AVFoundation unique ID, independent of device ordering.
 /// Identifies a camera between `devices` and `Device::open`.
 pub type DeviceId = String;
 
 pub fn devices() -> Result<Vec<(String, String)>, CameraError> {
-    // SAFETY: valid media type constant.
-    let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(video()?) };
-    Ok(device
-        .map(|d| unsafe { (d.uniqueID().to_string(), d.localizedName().to_string()) })
-        .into_iter()
-        .collect())
+    use objc2_av_foundation::{
+        AVCaptureDeviceDiscoverySession, AVCaptureDevicePosition,
+        AVCaptureDeviceTypeBuiltInWideAngleCamera,
+    };
+    use objc2_foundation::NSArray;
+    // ExternalUnknown is the backwards-compatible name for external devices
+    // on Macs predating the macOS 14 External constant.
+    #[allow(deprecated)]
+    unsafe {
+        let types = NSArray::from_slice(&[
+            AVCaptureDeviceTypeBuiltInWideAngleCamera,
+            objc2_av_foundation::AVCaptureDeviceTypeExternalUnknown,
+        ]);
+        let session =
+            AVCaptureDeviceDiscoverySession::discoverySessionWithDeviceTypes_mediaType_position(
+                &types,
+                Some(video()?),
+                AVCaptureDevicePosition::Unspecified,
+            );
+        Ok(session
+            .devices()
+            .iter()
+            .map(|d| (d.uniqueID().to_string(), d.localizedName().to_string()))
+            .collect())
+    }
 }
 
 struct Latest {

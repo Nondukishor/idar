@@ -40,6 +40,7 @@ impl Future for Reply {
 /// Completes the shown sentence "FaceSentinel is trying to …".
 fn reason(operation: Operation) -> String {
     match operation {
+        Operation::SelectCamera => "change the camera used for enrollment and protection".into(),
         Operation::BeginEnrollment => "start enrolling your face".into(),
         Operation::SaveEnrollment => "save or replace your enrolled face".into(),
         Operation::DeleteEnrollment => "delete your enrolled face".into(),
@@ -47,7 +48,7 @@ fn reason(operation: Operation) -> String {
         Operation::UpdateProfile => "change your absence profile".into(),
         Operation::ConfigureShield => "change the privacy shield app list or timing".into(),
         Operation::Meeting(d) => format!(
-            "suppress bystander covers for {} minutes while owner checks continue",
+            "pause app hiding for {} minutes while owner checks continue",
             d.as_secs() / 60
         ),
         Operation::ClearActivity => "clear the activity history".into(),
