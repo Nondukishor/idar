@@ -1,6 +1,28 @@
 {
- "identifier":"dashboard",
- "windows":["main"],
- "description":"Local dashboard commands only",
- "permissions":["allow-get-status","allow-list-shield-apps","allow-set-shield","allow-set-meeting","allow-simulate-shield","allow-set-consent","allow-set-profile","allow-set-startup","allow-set-retention","allow-clear-activity","allow-export-activity","allow-simulate","allow-test-verification","allow-lock-now"]
+ "identifier": "dashboard",
+ "windows": [
+  "main"
+ ],
+ "description": "Local dashboard commands only",
+ "permissions": [
+  "allow-get-status",
+  "allow-list-shield-apps",
+  "allow-set-shield",
+  "allow-set-meeting",
+  "allow-simulate-shield",
+  "allow-set-consent",
+  "allow-set-profile",
+  "allow-set-startup",
+  "allow-set-retention",
+  "allow-clear-activity",
+  "allow-export-activity",
+  "allow-simulate",
+  "allow-test-verification",
+  "allow-lock-now",
+  "allow-enrollment-status",
+  "allow-begin-enrollment",
+  "allow-commit-enrollment",
+  "allow-cancel-enrollment",
+  "allow-delete-enrollment"
+ ]
 }

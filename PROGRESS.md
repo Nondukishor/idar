@@ -259,3 +259,27 @@ not on this machine. The cadence and watchdog are not wired into the
 shell. The owner chose to keep the 500 ms Strict window for now. It will be
 revisited with calibration data. Next: wire the live pipeline with the
 watchdog fallback, then run the release checklist on a clean Windows VM.
+
+# macOS enrollment — 2026-12-16 — in progress
+
+Added Touch ID or password verification (LocalAuthentication), login
+keychain template storage, AVFoundation capture and an enrollment flow
+in the dashboard. Protected settings now also verify on macOS. See
+[macOS guide](docs/macos.md) and [ADR 0009](docs/adr/0009-macos-enrollment.md).
+
+## Checks on Apple Silicon macOS
+
+- `cargo fmt --all -- --check`, workspace Clippy (default and locked
+  all-features) and `cargo test --workspace --all-features` (59 passed,
+  3 ignored). Windows MSVC cross-Clippy passed with the non-macOS stubs.
+- Frontend lint, typecheck, 3 manifest and 10 UI tests passed, including
+  new macOS enrollment and missing-model tests with mocked IPC.
+- A debug `FaceSentinel.app` was built. Its Info.plist carries the camera usage text.
+
+## Not run
+
+No Touch ID or password prompt, camera capture, model inference or
+keychain write was performed by the agent. The owner needs to run the
+flow in docs/macos.md. AVFoundation frame conversion through nokhwa is
+unverified on real hardware. Liveness is off and quality values are
+uncalibrated.

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
+mod enroll;
 mod shield;
 
 use fs_platform::Operation;
@@ -38,6 +39,10 @@ fn save(app: &AppHandle, change: Change) -> Reply<()> {
 struct Status {
     local: Snapshot,
     windows: bool,
+    /// "windows", "macos" or "other".
+    platform: &'static str,
+    /// The OS can verify the owner (Windows Hello / PIN, Touch ID / password).
+    verification: bool,
     startup: Option<bool>,
     camera_active: bool,
     armed: bool,
@@ -54,6 +59,14 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
     Ok(Status {
         local: access(&app, DesktopStore::snapshot)?,
         windows: cfg!(windows),
+        platform: if cfg!(windows) {
+            "windows"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else {
+            "other"
+        },
+        verification: cfg!(any(windows, target_os = "macos")),
         startup,
         camera_active: false,
         armed: false,
@@ -89,14 +102,45 @@ async fn authorize(window: WebviewWindow, op: Operation) -> Reply<()> {
         .await
         .map_err(|_| "Verification was canceled or unsuccessful. No changes were made.")
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+async fn authorize(_: WebviewWindow, op: Operation) -> Reply<()> {
+    fs_platform::MacVerifier
+        .prompt(op)
+        .map_err(|_| "Mac verification is unavailable. Set a login password, then try again. No changes were made.")?
+        .await
+        .map_err(|_| "Verification was canceled or unsuccessful. No changes were made.")
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 async fn authorize(_: WebviewWindow, _: Operation) -> Reply<()> {
-    Err("This action requires Windows verification.")
+    Err("This action requires operating system verification.")
 }
 
 #[tauri::command]
 async fn test_verification(window: WebviewWindow) -> Reply<()> {
     authorize(window, Operation::TestVerification).await
+}
+#[tauri::command]
+fn enrollment_status(app: AppHandle) -> Reply<enroll::Report> {
+    enroll::report(&app)
+}
+#[tauri::command]
+async fn begin_enrollment(app: AppHandle) -> Reply<()> {
+    let consent = access(&app, DesktopStore::snapshot)?.consent;
+    enroll::begin(app, consent).await
+}
+#[tauri::command]
+async fn commit_enrollment(app: AppHandle) -> Reply<()> {
+    enroll::commit(app.clone()).await?;
+    save(&app, Change::Record(Code::EnrollmentSaved))
+}
+#[tauri::command]
+fn cancel_enrollment(app: AppHandle) -> Reply<()> {
+    enroll::cancel(&app)
+}
+#[tauri::command]
+async fn delete_enrollment(app: AppHandle) -> Reply<()> {
+    enroll::delete().await?;
+    save(&app, Change::Record(Code::EnrollmentDeleted))
 }
 #[tauri::command]
 fn set_consent(app: AppHandle, enabled: bool) -> Reply<()> {
@@ -207,7 +251,12 @@ fn main() {
             export_activity,
             simulate,
             test_verification,
-            lock_now
+            lock_now,
+            enrollment_status,
+            begin_enrollment,
+            commit_enrollment,
+            cancel_enrollment,
+            delete_enrollment
         ])
         .setup(|app| {
             let store = DesktopStore::open(app.path().app_local_data_dir()?).ok();
@@ -217,6 +266,7 @@ fn main() {
             let status = item("status", "Protection off", false)?;
             app.manage(status.clone());
             app.manage(shield::Meeting::default());
+            app.manage(enroll::Enroller::default());
             let open = item("open", "Open FaceSentinel", true)?;
             let lock = item("lock", "Lock now", cfg!(windows))?;
             let pause = item("pause", "Pause protection", false)?;

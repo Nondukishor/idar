@@ -30,6 +30,8 @@ pub enum Code {
     LockFailed,
     RetentionChanged,
     ShieldChanged,
+    EnrollmentSaved,
+    EnrollmentDeleted,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

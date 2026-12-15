@@ -8,6 +8,8 @@ export type ShieldPrefs = {
 export const listApps = () => invoke<string[]>("list_shield_apps");
 export const labels = {
 	shieldChanged: "Privacy shield settings changed",
+	enrollmentSaved: "Face enrollment saved",
+	enrollmentDeleted: "Face enrollment deleted",
 	opened: "FaceSentinel opened",
 	consentGranted: "Camera consent recorded",
 	consentRevoked: "Camera consent withdrawn",
@@ -31,6 +33,8 @@ export type Status = {
 		events: Entry[];
 	};
 	windows: boolean;
+	platform?: "windows" | "macos" | "other";
+	verification?: boolean;
 	startup: boolean | null;
 	cameraActive: boolean;
 	armed: boolean;

@@ -23,3 +23,10 @@ fs-face-engine = { path = "../face-engine" }
 zeroize = "=1.9.2"
 
 windows = { version = "=0.62.2", features = ["Win32_Security_Cryptography","Win32_Security_Authorization","Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+fs-camera = { path = "../camera" }
+fs-platform = { path = "../platform" }
+fs-face-engine = { path = "../face-engine" }
+zeroize = "=1.9.2"
+security-framework = { version = "=3.7.0", default-features = false, features = ["OSX_10_14"] }

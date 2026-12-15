@@ -1,4 +1,5 @@
-//! Windows Media Foundation. Only call after explicit camera consent.
+//! Windows Media Foundation or macOS AVFoundation. Only call after explicit
+//! camera consent.
 use super::*;
 use nokhwa::{
     pixel_format::RgbFormat,
@@ -8,8 +9,41 @@ use nokhwa::{
 };
 use std::time::Instant;
 
+#[cfg(target_os = "macos")]
+const BACKEND: ApiBackend = ApiBackend::AVFoundation;
+#[cfg(not(target_os = "macos"))]
+const BACKEND: ApiBackend = ApiBackend::MediaFoundation;
+// AVFoundation converts to packed 4:2:2 on request; Media Foundation webcams usually offer MJPEG.
+#[cfg(target_os = "macos")]
+const FORMAT: FrameFormat = FrameFormat::YUYV;
+#[cfg(not(target_os = "macos"))]
+const FORMAT: FrameFormat = FrameFormat::MJPEG;
+
+/// On macOS, ask the system for camera access. The first call shows the
+/// privacy prompt; later calls return the saved answer. Other platforms rely
+/// on the open call failing when access is denied.
+#[cfg(target_os = "macos")]
+pub fn request_access(timeout: std::time::Duration) -> Result<(), CameraError> {
+    if nokhwa::nokhwa_check() {
+        return Ok(());
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    nokhwa::nokhwa_initialize(move |granted| {
+        let _ = tx.try_send(granted);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(CameraError::PermissionDenied),
+        Err(_) => Err(CameraError::Timeout),
+    }
+}
+#[cfg(not(target_os = "macos"))]
+pub fn request_access(_: std::time::Duration) -> Result<(), CameraError> {
+    Ok(())
+}
+
 pub fn devices() -> Result<Vec<(CameraIndex, String)>, CameraError> {
-    Ok(nokhwa::query(ApiBackend::MediaFoundation)
+    Ok(nokhwa::query(BACKEND)
         .map_err(|_| CameraError::Unavailable)?
         .into_iter()
         .map(|d| (d.index().clone(), d.human_name()))
@@ -23,9 +57,9 @@ pub struct Device {
 impl Device {
     pub fn open(index: CameraIndex, origin: Instant) -> Result<Self, CameraError> {
         let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(
-            CameraFormat::new_from(640, 480, FrameFormat::MJPEG, 15),
+            CameraFormat::new_from(640, 480, FORMAT, 15),
         ));
-        let mut inner = nokhwa::Camera::with_backend(index, requested, ApiBackend::MediaFoundation)
+        let mut inner = nokhwa::Camera::with_backend(index, requested, BACKEND)
             .map_err(|_| CameraError::Unavailable)?;
         inner.open_stream().map_err(|_| CameraError::Unavailable)?;
         Ok(Self {

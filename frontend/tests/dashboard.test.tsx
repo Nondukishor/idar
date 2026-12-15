@@ -155,3 +155,83 @@ it("allows early termination of a meeting", async () => {
 	await screen.findByText("Meeting ended.");
 	expect(ipc).toHaveBeenCalledWith("set_meeting", { minutes: 0 });
 });
+
+it("enrolls on macOS with a fresh prompt for start and save", async () => {
+	const mac = {
+		...base,
+		windows: false,
+		platform: "macos",
+		verification: true,
+		local: { ...base.local, consent: true },
+	};
+	const report = {
+		supported: true,
+		enrolled: false,
+		modelDir: "/models",
+		missing: [],
+		phase: "idle",
+		samples: 0,
+		target: 7,
+		hint: null,
+	};
+	let phase = "idle";
+	ipc.mockReset().mockImplementation(async (name: string) => {
+		if (name === "enrollment_status")
+			return { ...report, phase, samples: phase === "ready" ? 7 : 0 };
+		if (name === "begin_enrollment") phase = "ready";
+		if (name === "commit_enrollment") phase = "idle";
+		return name === "get_status" ? mac : null;
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Continue setup"));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Verify with Touch ID or password",
+		}),
+	);
+	await screen.findByText("Enroll your face");
+	expect(screen.getByText(/liveness check is off/)).toBeTruthy();
+	fireEvent.click(button("Verify and start"));
+	await screen.findByText("Save your enrollment");
+	fireEvent.click(button("Verify and save"));
+	await screen.findByText("Enroll your face");
+	const calls = ipc.mock.calls.map(([name]) => name);
+	expect(calls).toContain("test_verification");
+	expect(calls.indexOf("begin_enrollment")).toBeLessThan(
+		calls.indexOf("commit_enrollment"),
+	);
+});
+
+it("lists missing model files before any prompt", async () => {
+	ipc.mockReset().mockImplementation(async (name: string) => {
+		if (name === "enrollment_status")
+			return {
+				supported: true,
+				enrolled: false,
+				modelDir: "/Users/test/models",
+				missing: ["libonnxruntime.dylib"],
+				phase: "idle",
+				samples: 0,
+				target: 7,
+				hint: null,
+			};
+		return name === "get_status"
+			? {
+					...base,
+					windows: false,
+					platform: "macos",
+					local: { ...base.local, consent: true },
+				}
+			: null;
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Continue setup"));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: "Verify with Touch ID or password",
+		}),
+	);
+	await screen.findByText("Add the face models");
+	expect(screen.getByText("libonnxruntime.dylib")).toBeTruthy();
+	expect(ipc.mock.calls.map(([n]) => n)).not.toContain("begin_enrollment");
+});

@@ -14,6 +14,11 @@ fn main() {
         "simulate",
         "test_verification",
         "lock_now",
+        "enrollment_status",
+        "begin_enrollment",
+        "commit_enrollment",
+        "cancel_enrollment",
+        "delete_enrollment",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("desktop manifest");

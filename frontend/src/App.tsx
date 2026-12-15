@@ -1,4 +1,5 @@
 import { ShieldSettings } from "./ShieldSettings";
+import { Enrollment } from "./Enrollment";
 import { useEffect, useState, useRef, useCallback } from "react";
 
 import {
@@ -152,6 +153,8 @@ export function App() {
 	}, [meetingActive, refresh]);
 	const local = status?.local;
 	const windows = status?.windows === true;
+	const mac = status?.platform === "macos";
+	const verifier = mac ? "Touch ID or your password" : "Windows";
 	const strict = local?.profile === "strict";
 	const unavailable = busy || !desktop;
 	const changeProfile = (profile: Profile) =>
@@ -448,32 +451,40 @@ export function App() {
 										{step === 1 && (
 											<>
 												<Fingerprint />
-												<h2>Verify with Windows</h2>
+												<h2>
+													{mac
+														? "Verify with Touch ID or password"
+														: "Verify with Windows"}
+												</h2>
 												<p>
-													Test the Windows verification prompt before
+													Test the {verifier} verification prompt before
 													enrollment. A successful test cannot authorize a
 													future change.
 												</p>
-												{!windows && (
+												{!windows && !mac && (
 													<p className="banner">
-														Windows verification is unavailable on this device.
-														Enrollment remains blocked.
+														Operating system verification is unavailable on this
+														device. Enrollment remains blocked.
 													</p>
 												)}
 												<div className="actions">
 													<button
 														type="button"
-														disabled={!windows || busy}
+														disabled={!(windows || mac) || busy}
 														className="primary"
 														onClick={() =>
 															run(async () => {
 																await execute("test_verification", undefined);
 																go(2);
-																return "Windows verification test passed.";
+																return mac
+																	? "Verification test passed."
+																	: "Windows verification test passed.";
 															})
 														}
 													>
-														Verify with Windows
+														{mac
+															? "Verify with Touch ID or password"
+															: "Verify with Windows"}
 													</button>
 													<button
 														type="button"
@@ -487,23 +498,30 @@ export function App() {
 												</div>
 											</>
 										)}
-										{step === 2 && (
-											<>
-												<ScanFace />
-												<h2>Enrollment is unavailable</h2>
-												<p>
-													Live capture and account recovery still need
-													validation. No template has been created. Enrollment
-													will require a new Windows prompt.
-												</p>
-												<button
-													type="button"
-													onClick={() => navigate("Overview")}
-												>
-													Return to overview
-												</button>
-											</>
-										)}
+										{step === 2 &&
+											(mac ? (
+												<Enrollment
+													run={run}
+													busy={busy}
+													done={() => navigate("Overview")}
+												/>
+											) : (
+												<>
+													<ScanFace />
+													<h2>Enrollment is unavailable</h2>
+													<p>
+														Live capture and account recovery still need
+														validation. No template has been created. Enrollment
+														will require a new Windows prompt.
+													</p>
+													<button
+														type="button"
+														onClick={() => navigate("Overview")}
+													>
+														Return to overview
+													</button>
+												</>
+											))}
 									</section>
 								</>
 							)}

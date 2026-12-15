@@ -123,3 +123,8 @@ mod session;
 pub use session::{SessionRegistration, WindowsLocker};
 
 pub mod shield;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::MacVerifier;
