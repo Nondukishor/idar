@@ -94,3 +94,32 @@ passed locally. No real identity data, threshold calibration or FP32 comparison.
 Next run native Windows tests and the consented evaluation described above.
 The minimum similarity aggregation is experimental. No camera, OS lock,
 arming or user enrollment was activated. No weights committed.
+
+# Phase 3 — 2026-12-15 — in progress
+
+Implemented deterministic policy, serialized worker, freshness watchdog,
+shared capture clock, bounded transition history, authenticated pause path,
+Windows LockWorkStation adapter and WTS and power message handling.
+See [verification](docs/phase3.md) and [policy decisions](docs/adr/0004-policy.md).
+The desktop application remains disabled.
+
+## Passed on macOS
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace`. All-feature locked variants also passed.
+  30 Rust tests passed, including 12 new policy and three worker tests.
+- `cargo test --release -p fs-face-engine --test parity -- --ignored`
+  passed both reference comparisons using existing temporary synthetic fixtures.
+- `cargo clippy -p fs-platform -p fs-monitor -p fs-camera -p fs-security --all-targets --all-features --target x86_64-pc-windows-msvc --locked -- -D warnings`
+  checked Windows-specific code, examples and tests without executing them.
+- Frontend lint, two tests and production build with TypeScript passed.
+
+## Remaining gate
+
+No native lock, session registration, camera or authentication prompt was
+run. Next run the Windows observer and opt-in one-shot diagnostic, including
+RDP, multiple sessions and sleep/resume. Hosted CI remains unverified.
+Phase 1 hardware checks and Phase 2 OS verification, storage, recovery
+and calibration remain open. The worker consumes backend observations and
+emits lifecycle callbacks. No live inference routing, user-facing critical
+alert, tray countdown or durable event log is connected.

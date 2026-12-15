@@ -18,3 +18,5 @@ See [progress](PROGRESS.md) for checks and [the specification](plan.md) for scop
 See [Phase 1 diagnostics](docs/phase1.md) for the standalone YuNet comparison and opt-in Windows camera probe.
 
 [Phase 2 development checks](docs/phase2.md) cover synthetic SFace parity, offline evaluation and Windows enrollment validation.
+
+[Phase 3 verification](docs/phase3.md) covers mock policy tests and separate opt-in Windows session diagnostics.
