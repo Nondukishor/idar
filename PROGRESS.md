@@ -192,3 +192,31 @@ separate cohort and publish held-out results with counts and limitations.
 No production thresholds, live tracking, camera use, enrollment, actual OS
 lock or arming were enabled. Prior Windows gates and checkpoint licensing
 review remain open. No model weights or biometric data were committed.
+
+# Phase 6 — 2026-12-16
+
+Implemented count-based potential bystander handling, configurable
+confirmation and stable restoration, authenticated app selection,
+Windows cover adapter, failure fallback and time-limited meeting policy.
+The unarmed dashboard has a simulation timer and tray menu indication.
+See [Phase 6 checks](docs/phase6.md) and [ADR 0007](docs/adr/0007-privacy-shield.md).
+
+## Passed locally on Apple Silicon macOS
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace`. Also repeated Clippy and tests with
+  `--all-features --locked`. Both test runs passed 51 tests. Three optional
+  local model parity tests were ignored in each run.
+- `cargo clippy --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings`
+  with Homebrew LLVM on PATH. This cross-check includes the preview.
+- In frontend, `npm run lint`, `npm test` (3 manifest and 8 dashboard
+  tests) and `npm run build` including typecheck passed.
+  `npm --prefix frontend run desktop -- build --debug --no-bundle` passed.
+
+## Remaining gate
+
+Mock layouts, worker failure and policy scenarios passed. Windows runtime
+verification, mixed DPI, virtual desktops, actual visual coverage and
+capture limitations remain untested. Next run the isolated preview matrix
+and verify authentication and tray expiry on Windows. Prior live monitoring
+gates remain open. No camera, native lock or real window preview was run.

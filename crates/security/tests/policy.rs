@@ -395,7 +395,8 @@ fn liveness_engine_failure_removes_prior_evidence_and_requests_lock() {
         confidence: 1.,
         landmarks: [[0.; 2]; 5],
     };
-    obs.assess_liveness(&frame, &face, &mut failed);
+    obs.assess_track(&frame, &[face.clone(), face.clone(), face], 1, &mut failed);
+    assert_eq!(obs.additional_faces, 2);
     assert!(obs.liveness.is_none());
     assert_eq!(p.step(ms(50), sample(50, obs)), RequestLock);
     assert_eq!(p.status().reason, Some(Reason::InferenceFailed));

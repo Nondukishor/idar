@@ -130,3 +130,72 @@ fn only_session_confirmation_stops_capture() {
         State::Starting
     );
 }
+
+#[test]
+fn failed_cover_requests_lock_through_dispatcher() {
+    use fs_security::{Health, Identity, LivenessEvidence, Observation};
+    struct Failed;
+    impl fs_platform::shield::Shield for Failed {
+        fn cover(&mut self) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported)
+        }
+        fn failed(&self) -> bool {
+            false
+        }
+        fn uncover(&mut self) {
+            panic!("unexpected reveal")
+        }
+    }
+    let clock = Instant::now();
+    let ms = Duration::from_millis;
+    let (tx, rx) = channel();
+    let hooks = || Hooks {
+        notices: tx.clone(),
+        fail: false,
+    };
+    let worker = Worker::spawn_with_shield(
+        clock,
+        Settings {
+            profile: Profile::Balanced,
+            startup: ms(3000),
+            freshness: ms(1000),
+            restore_after: Some(ms(250)),
+            bystander: ms(50),
+            confirmation: ms(3000),
+            retry_delay: ms(100),
+            attempts: 2,
+            max_pause: ms(500),
+        },
+        hooks(),
+        hooks(),
+        Some(Box::new(Failed)),
+    )
+    .unwrap();
+    expect(&rx, Notice::Start);
+    let captured = clock.elapsed();
+    worker
+        .submit(Event::Sample {
+            captured,
+            sequence: 1,
+            observation: Observation {
+                track_id: 1,
+                identity: Identity::Owner,
+                quality_ok: true,
+                fresh: true,
+                health: Health::Healthy,
+                additional_faces: 1,
+                liveness: Some(LivenessEvidence {
+                    captured,
+                    sequence: 1,
+                    track_id: 1,
+                    verdict: fs_face_engine::Liveness::Live,
+                }),
+            },
+        })
+        .unwrap();
+    expect(&rx, Notice::Request);
+    assert_eq!(
+        worker.history().last().unwrap().status.reason,
+        Some(Reason::ShieldFailed)
+    );
+}

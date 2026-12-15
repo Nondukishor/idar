@@ -25,3 +25,6 @@ See [Phase 1 diagnostics](docs/phase1.md) for the standalone YuNet comparison an
 [Phase 4 desktop guide](docs/phase4.md) covers setup, tray controls, local data and the manual test checklist.
 
 [Phase 5 reference checks](docs/phase5.md) cover the MiniFASNet V2 conversion, synthetic parity and offline presentation attack report.
+
+[Phase 6 privacy shield](docs/phase6.md) covers verified app selection,
+meeting simulations and a separate opt-in Windows visual preview.

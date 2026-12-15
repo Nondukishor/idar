@@ -52,6 +52,24 @@ pub mod evaluation;
 pub mod policy;
 
 impl Observation {
+    /// Count the other detections after the caller selects a track in this frame.
+    /// Only the selected face is passed to the liveness model.
+    pub fn assess_track(
+        &mut self,
+        frame: &fs_camera::Frame,
+        detections: &[fs_face_engine::Face],
+        selected: usize,
+        detector: &mut dyn fs_face_engine::LivenessDetector,
+    ) {
+        let Some(face) = detections.get(selected) else {
+            self.liveness = None;
+            self.health = Health::InferenceFailed;
+            return;
+        };
+        self.additional_faces = u32::try_from(detections.len() - 1).unwrap_or(u32::MAX);
+        self.assess_liveness(frame, face, detector);
+    }
+
     /// Assess the original frame for the selected identity track. Never reuse a
     /// result after a model error or for a different face.
     pub fn assess_liveness(
