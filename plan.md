@@ -1,6 +1,10 @@
 # FaceSentinel — Implementation Plan
 
-Status: implementation in progress | Version: 0.1 | Windows and macOS desktop integration, initial Linux adapters
+**macOS first · 0.1.0 development build · Production release blocked**
+
+[Active macOS checklist](#17-macos-production-checklist) · [Release audit](#release-preflight)
+
+Finish and validate every planned macOS desktop feature before resuming Windows or Linux work. Preserve the existing ports. Their platform-specific tasks are deferred and do not gate a macOS release. Shared security, privacy and model requirements still apply.
 
 ## 1. Product objective
 Build an offline desktop security application in Rust that continuously verifies the enrolled user's presence. When the owner leaves, is replaced, or the camera fails, request a native OS screen lock. When an additional face appears, optionally conceal configured sensitive applications. The app must never unlock the OS or bypass its authentication.
@@ -17,7 +21,7 @@ Build an offline desktop security application in Rust that continuously verifies
 ## 3. Scope and priorities
 P0: enrollment with OS reauthentication, offline face detection and matching, native lock, camera failure handling, tray, startup opt-in, secure template storage, local event log, settings and recovery.
 P1: passive liveness, additional-person detection, adaptive inference, privacy shield for selected windows, meeting mode with explicit time limit.
-P2: macOS/Linux adapters, monitor-specific protection, enterprise policy, hardware-backed liveness. Behavioral biometrics and SDK are deferred; no keystroke content collection.
+P2: Windows and Linux follow-up after macOS acceptance, monitor-specific protection, enterprise policy, hardware-backed liveness. Behavioral biometrics and SDK are deferred; no keystroke content collection.
 
 ## 4. Technology decisions
 | Layer | Choice |
@@ -82,7 +86,7 @@ trait TemplateStore { fn load(&self) -> Result<TemplateSet, StoreError>; fn save
 
 ## 7. Enrollment and identity
 1. Install signed app normally; perform biometric enrollment at first launch, not inside privileged installer. Explain camera use and obtain consent.
-2. Require fresh OS-backed authentication through a supported platform mechanism before enrollment, replacement, deletion or disabling protection. Prototype and validate Windows reauthentication first; do not substitute an app checkbox or reusable success token. If unavailable, block protected changes and document the limitation.
+2. Require fresh OS-backed authentication through a supported platform mechanism before enrollment, replacement, deletion or disabling protection. Validate Touch ID and password fallback on macOS first. Never substitute an app checkbox or reusable success token. If unavailable, block protected changes and document the limitation.
 3. Capture 5–10 quality samples with natural pose/light variation; require one face, adequate size/sharpness and liveness where enabled. Reject invalid or ambiguous samples. Keep raw frames in memory only.
 4. Detect with YuNet, apply correct five-point similarity alignment for SFace (typically 112×112), run inference and L2-normalize embeddings. Validate exact preprocessing against upstream reference output.
 5. Store a bounded set of embeddings or validated centroid with model version and enrollment metadata, encrypted via per-user OS-backed storage. Write atomically with restrictive permissions. No automatic template adaptation in MVP.
@@ -127,7 +131,9 @@ Serialize transitions through one policy worker. Lock requests idempotent; no ti
 ## 10. Adaptive Privacy Shield (P1)
 Detect additional faces in webcam field of view; call this potential bystander detection, not proof of gaze or malicious intent. Do not identify or store bystander biometrics. Require a short configurable confirmation window; default to protecting configured apps or native lock in strict mode. Restore only after owner is freshly verified and bystander absence is stable.
 
-Windows MVP: enumerate supported top-level windows and match configured executable identity; prototype minimizing or opaque covering with explicit user consent. Do not inject into other processes. Track only windows changed by FaceSentinel; avoid restoring windows the user closed or manually changed. Handle multiple monitors, DPI, virtual desktops, full-screen apps, window recreation and elevated windows. If coverage cannot be guaranteed, fall back to native lock under strict policy. Overlays/minimization are best-effort visual privacy, not access control, and may not protect screenshots, screen sharing, thumbnails or remote sessions. Test these limitations; do not claim otherwise.
+On macOS, use the consented app list and the hide and restore rules in [ADR 0015](docs/adr/0015-macos-shield.md). Explain whole-app hiding and capture limitations before consent.
+
+Deferred Windows MVP: enumerate supported top-level windows and match configured executable identity; prototype minimizing or opaque covering with explicit user consent. Do not inject into other processes. Track only windows changed by FaceSentinel; avoid restoring windows the user closed or manually changed. Handle multiple monitors, DPI, virtual desktops, full-screen apps, window recreation and elevated windows. If coverage cannot be guaranteed, fall back to native lock under strict policy. Overlays/minimization are best-effort visual privacy, not access control, and may not protect screenshots, screen sharing, thumbnails or remote sessions. Test these limitations; do not claim otherwise.
 
 Meeting mode: OS-authenticated opt-in, visible tray status, bounded expiration; may suppress bystander shielding but not owner-absence locking unless separately authorized and clearly disclosed.
 
@@ -137,7 +143,9 @@ MiniFASNet is a passive RGB anti-spoofing signal, not hardware-backed Face ID. E
 Threats: opportunistic desk access, unknown replacement, photo/replay, camera failure, stale frames, unauthorized settings changes, model tampering. Out of scope: administrator/kernel compromise, sophisticated injection/deepfakes, physical hardware attacks, guaranteed protection against all spoofing. Virtual camera heuristics are not proof of trusted capture. Prefer hardware depth/IR support in future.
 
 ## 12. Platform integration and storage
-Windows: call `windows::Win32::System::Shutdown::LockWorkStation` from interactive session, check actual return and observe WTS session lock/unlock notifications. Validate behavior on local console, RDP, sleep/resume and multiple sessions. Use DPAPI per-user protection for templates; never hardcode keys. Treat same-user malware as outside the protection boundary. Opt-in startup after login; tray close hides UI, explicit quit requires authorization while armed. Do not install privileged service until a reviewed need exists.
+For macOS, use AVFoundation, LocalAuthentication, Keychain and the lock and session flow in [ADR 0011](docs/adr/0011-macos-lock.md). Verify session lock separately from shortcut submission. Never silently switch to dry run.
+
+Deferred Windows integration: call `windows::Win32::System::Shutdown::LockWorkStation` from interactive session, check actual return and observe WTS session lock/unlock notifications. Validate behavior on local console, RDP, sleep/resume and multiple sessions. Use DPAPI per-user protection for templates; never hardcode keys. Treat same-user malware as outside the protection boundary. Opt-in startup after login; tray close hides UI, explicit quit requires authorization while armed. Do not install privileged service until a reviewed need exists.
 
 Store versioned settings, encrypted templates, and bounded local event log under OS app data directory. Log timestamps, reason codes and state transitions only; no frames, embeddings, window titles or keystrokes. Default retention 30 days, configurable deletion/export. Corrupt/missing template while armed must not silently disable protection. Use atomic writes and schema migrations. No network permission by default; restrict Tauri capabilities, CSP and IPC commands; validate all input in Rust.
 
@@ -147,6 +155,8 @@ Screens: onboarding/consent, enrollment wizard, dashboard, security settings, pr
 Suggested commands: `get_status`, `list_cameras`, `begin_enrollment`, `cancel_enrollment`, `commit_enrollment`, `get_settings`, `update_settings`, `arm`, `request_pause`, `lock_now`, `list_events`, `delete_events`, `reset_enrollment`. Sensitive commands require backend-enforced fresh OS authorization scoped to operation. Events: `status_changed`, `enrollment_progress`, `security_event`, `camera_health`. Never expose raw embeddings to frontend. Use typed DTOs and rate-limited events.
 
 ## 14. Implementation phases and acceptance gates
+
+These are the original cross-platform milestones. Use section 17 for the active macOS work order and release decision. Windows and Linux entries below are backlog only.
 - [x] **0 — Scaffold:** workspace, Tauri shell, CI, ADRs, model manifest schema, mocks. Gate: clean build and tests; no camera needed.
 - [ ] **1 — Camera + detection:** device selection, bounded capture, YuNet inference and NMS/landmarks. Gate: reference parity on licensed fixtures; disconnect/stale-frame tests; capture latency measured.
 - [ ] **2 — Recognition + enrollment:** alignment, SFace, similarity, quality gates, secure storage, OS reauth spike. Gate: reference embedding parity, genuine/impostor evaluation, encrypted roundtrip, unauthorized changes rejected. Do not enable real armed mode until OS auth and recovery work.
@@ -192,19 +202,20 @@ The latest recorded checks include 83 passing Rust tests, four ignored tests, fr
   - [ ] Consented PAD corpus: measured APCER/BPCER/nonresponse by attack type, lighting, virtual camera; held-out calibration; publish limitations.
   - [ ] MiniFASNet checkpoint licensing review.
   - [x] Load the liveness model when arming (macOS and Windows): MiniFASNet plus owner-supplied `liveness-bands.txt`; release refuses to arm without both, before any permission prompt.
-  - [ ] Ship the liveness model with the app (blocked on checkpoint licensing and calibrated bands); run liveness during enrollment.
+  - [x] The local macOS DMG contains MiniFASNet and a bands file.
+  - [ ] Validate the bands on held-out data, resolve checkpoint distribution rights and run liveness during enrollment.
 - **6 — Privacy shield**
   - [ ] Windows runtime matrix: actual visual coverage, mixed DPI, multi-monitor, virtual desktops, full-screen, recreated/elevated windows, screenshot/screen-share limitations.
   - [ ] Verify Windows meeting authentication, cancellation, early end and tray expiry. Meeting simulation is currently Windows-only.
   - [ ] Test macOS hiding with disposable apps across Spaces and full screen. Check already-hidden apps, manual reopening, quit and relaunch, restoration and screen-sharing exposure.
   - [x] macOS shield adapter: `MacShield` hides selected apps and restores only those it hid; a selected app visible during a cover is a failure, which locks ([ADR 0015](docs/adr/0015-macos-shield.md)). Settings lists and saves macOS apps. Hiding not yet exercised on hardware.
-  - [ ] Connect both adapters to the live policy worker and use its meeting state for the tray and dashboard. Until then, an additional face for 1 second requests a lock.
+  - [ ] Connect the macOS adapter to the live policy worker and use its meeting state for the tray and dashboard. Until then, an additional face for 1 second requests a lock.
   - [ ] Verify that Strict still requests a lock, Balanced restores only after stable owner verification, and meetings never disable owner-absence checks.
 - **7 — Optimization/release**
   - [ ] Strict absence p95 is 502.7 ms vs 500 ms target; owner kept the 500 ms window, revisit after calibration. Now measurable on macOS to confirmed lock.
   - [ ] Real model timings, RSS, CPU, battery and false-locks/hour on reference hardware.
   - [ ] Signing certificate, signed NSIS installer, clean install/update/uninstall on a Windows VM.
-  - [ ] Resolve the [release preflight findings](#release-preflight) and finalize the provisional identifier `dev.facesentinel.desktop`.
+  - [ ] Resolve the macOS and shared [release preflight findings](#release-preflight) and finalize the provisional identifier `dev.facesentinel.desktop`.
 - **8 — Cross-platform** (macOS brought forward)
   - [x] macOS verification (Touch ID/password), login-keychain templates, AVFoundation capture, enrollment preview with face box. Owner completed one enrollment.
   - [x] Armed monitoring with real lock or explicit dry run; authenticated turn-off and quit.
@@ -212,7 +223,7 @@ The latest recorded checks include 83 passing Rust tests, four ignored tests, fr
   - [x] Remembered protection across relaunch and launch at login (ADR 0012); restore failures are visible.
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
-  - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item, pinned ONNX Runtime dylib.
+  - [ ] macOS release: Developer ID signing and notarization, data-protection keychain, SMAppService login item and signed runtime validation. The build script already pins the ONNX Runtime archive.
   - [x] Rebuilt the local Apple Silicon DMG (21.70 MiB) with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
   - [x] Replaced the placeholder with a 1024×1024 SVG, desktop icons and a monochrome macOS menu bar icon. Verified the packaged ICNS against the source asset.
   - [x] Applied the new shield and visor design to the dashboard and browser favicon. The [editable SVG](frontend/public/facesentinel.svg) is the source for the desktop icon set.
@@ -235,13 +246,15 @@ Bundle verified ONNX assets and required runtime, include third-party notices an
 
 ### Release preflight
 
-On 2026-12-16, `python3 -I scripts/release.py preflight` reported nine blockers. Rerun it after addressing each group.
+On 2026-12-16, `python3 -I scripts/release.py preflight` returned nine findings by default. With `FS_MODEL_DIR` pointing at the mounted app’s `Contents/Resources/models`, all three model hashes matched the manifest and eight findings remained.
 
-- [ ] Choose a project license, resolve MiniFASNet checkpoint rights and supply missing license text for six shipped components.
-- [ ] Set `FS_MODEL_DIR` and verify the candidate model files against the manifest.
-- [ ] Configure `FS_SIGN_THUMBPRINT` and `FS_TIMESTAMP_URL` for Windows signing.
-- [ ] Update the preflight check that still reports missing desktop monitoring. The desktop pipeline exists. Keep release blocked until live shield integration and the relevant acceptance gates are verified.
-- [ ] Record Windows hardware results and calibrate recognition thresholds and liveness bands on consented data.
+| Findings | Disposition |
+| --- | --- |
+| 4 shared blockers | Missing project license, pending MiniFASNet checkpoint rights, six components missing notice text, and uncalibrated recognition and liveness thresholds. |
+| 3 Windows checks | Signing thumbprint, timestamp URL and Windows hardware tests are deferred. |
+| 1 stale check | The script unconditionally reports missing live monitoring. The desktop pipeline exists. Live shielding and macOS acceptance remain open. |
+
+The script does not evaluate macOS distribution readiness. Inspection of the mounted Apple Silicon app with `codesign -dv` showed an ad-hoc signature, no team identifier and no sealed resources. The package contained YuNet, SFace, MiniFASNet, ONNX Runtime and `liveness-bands.txt`. File presence and hash checks establish neither threshold quality nor redistribution rights.
 
 ### macOS packaging
 
@@ -259,10 +272,35 @@ The latest build succeeded with `CI=true pnpm run tauri build -- --bundles dmg` 
 
 For each release candidate, rebuild from the intended revision and use the generated version and architecture in the verification path. Check the mounted contents, Developer ID signature, notarization and installation on a clean Mac. Verify runtime and model loading before testing enrollment and protection. The local checksum confirms disk image integrity only.
 
-## 17. Next implementation priorities
+## 17. macOS production checklist
 
-1. Wire the Windows and macOS shield adapters into live protection. Start with mock tests for consent, restoration, meeting expiry and failure fallback.
-2. Reconcile the release checks with the current desktop implementation. Record native test evidence separately from build results.
-3. Complete Linux capture and desktop integration on a Linux host, then exercise the packages on GNOME and Plasma.
+**Release decision as of 2026-12-16 — blocked.** One enrollment and a verified local DMG are recorded. A complete armed session, production calibration and signed installation are still unverified. Start with A. Begin licensing and consented evaluation preparation in parallel.
 
-Keep camera, real lock and app-hiding tests opt-in. Use synthetic fixtures in CI. Record commands, results and unresolved gates in `PROGRESS.md`.
+### A. Complete the macOS features
+
+- [ ] **Live shield.** [Monitoring](src-tauri/src/monitor.rs) sets `restore_after: None`. Pass the verified app selection, timing and consent to the worker and attach `MacShield`. Confirm Balanced hides only selected apps, restores only apps it hid after stable fresh verification, and requests a lock on failure. Preserve Strict and empty-selection lock behavior.
+- [ ] **Meeting mode.** [Settings](frontend/src/ShieldSettings.tsx) offers a Windows simulation. Add fresh macOS verification, a bounded live meeting, tray countdown, early end and automatic expiry. Use worker state throughout. Verify that owner loss, spoof and camera failures still request a lock.
+- [ ] **Camera choice.** [Enrollment](src-tauri/src/enroll.rs) and monitoring both take the first enumerated device. Support explicit selection and use the same device throughout. Test a missing or disconnected selected camera and explain recovery.
+- [ ] **Enrollment and recovery.** Apply liveness to enrollment. Test fresh authorization and cancellation for enrollment, replacement, deletion, disabling protection and quit. Exercise missing, corrupt and inaccessible templates and recovery without bypassing OS authentication.
+
+### B. Replace development settings with evaluated settings
+
+- [ ] Replace `Matcher::development` and `Gates::DEVELOPMENT` with versioned, calibrated recognition and quality settings. Align best-of-set live matching with the offline evaluation method. Compare INT8 and FP32 on consented data.
+- [ ] Measure false acceptance and rejection, spoof acceptance, genuine rejection and nonresponse by lighting, pose and attack type on held-out subjects. Document supported cameras and limitations. Verify release builds reject missing, invalid or mismatched models and bands.
+- [ ] Complete the planned data-protection Keychain and SMAppService work. Test migration of existing enrollment, login preference and remembered protection, including denied access and visible restore failures.
+
+### C. Prove stability on a real Mac
+
+- [ ] Run onboarding through dry run, then an explicitly authorized armed session. Test owner departure, replacement, spoof, camera busy or disconnected, stale inference, permission denial and revocation. Confirm the OS locks, faults are visible if confirmation fails, and unlock requires fresh verification. Test missed notifications as described in ADR 0011.
+- [ ] Exercise sleep and wake, user switching, restart, launch at login, tray-only operation, pause and resume, meeting expiry, authorized quit and crash recovery. Check actual camera state against the dashboard and tray.
+- [ ] Test hiding and restoration across Spaces and full screen with disposable apps. Include manual reopening, already hidden apps, quit and relaunch, screenshots and sharing. Check keyboard navigation, VoiceOver, permission guidance, activity export, retention and deletion.
+- [ ] Record sustained CPU, memory, battery, false locks per hour and p50/p95/p99 request and confirmation latency on each supported Mac configuration. Compare with section 15. Investigate the recorded 502.7 ms Strict p95 against the 500 ms target without shortening the owner-approved absence interval.
+
+### D. Qualify the distribution build
+
+- [ ] Add macOS-specific preflight checks, replace the stale monitoring assertion with verified evidence and separate deferred Windows checks. Run macOS CI, dependency and security audits, and the test suite against the release revision.
+- [ ] Resolve the four shared blockers in section 16. Include complete notices, SBOM, privacy and deletion instructions, hardware support and known limitations. Finalize the app identifier before testing upgrades and permissions.
+- [ ] Sign the app and nested runtime with Developer ID, notarize and staple the distribution artifact. Verify signatures, Gatekeeper acceptance and offline model loading on a clean Mac without development files.
+- [ ] Test clean install, update, rollback and uninstall, including login item removal and explicit data deletion. Record the release revision, artifact hash, hardware, OS versions, test results and remaining defects in `PROGRESS.md`.
+
+**Exit criterion.** Resume other platforms only when macOS features work end to end and the above checks have recorded passing evidence. Keep camera access, real locks and app hiding opt-in. Use synthetic fixtures in CI.
