@@ -529,3 +529,9 @@ used in these checks. Other platforms remain deferred.
   The new upgrade checker rejected the mounted app before launch. No native
   migration was attempted. A valid signed upgrade and consented trials are
   still needed. Development settings and warnings remain active.
+
+## macOS dashboard copy
+
+Removed the development labels from the sidebar and live status. The
+version, lock mode, liveness and uncalibrated threshold remain visible.
+Frontend lint, tests, type checking, DMG build and checksum passed.

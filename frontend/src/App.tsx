@@ -318,14 +318,9 @@ export function App() {
 				</nav>
 				<div className="build">
 					<Laptop />{" "}
-					<div>
-						Development build
-						<small>
-							{desktop
-								? `Version ${status?.version ?? "—"}`
-								: "Browser preview"}
-						</small>
-					</div>
+					<span>
+						{desktop ? `Version ${status?.version ?? "—"}` : "Browser preview"}
+					</span>
 				</div>
 			</aside>
 			<main>
@@ -435,10 +430,10 @@ export function App() {
 											</p>
 											{live && (
 												<p className="banner">
-													{status.distribution
-														? status.recognitionProfile
-														: "Development mode"}{" "}
-													· {live.dryRun ? "Dry-run lock" : "Real lock"} ·
+													{status.distribution && status.recognitionProfile
+														? `${status.recognitionProfile} · `
+														: ""}
+													{live.dryRun ? "Dry-run lock" : "Real lock"} ·
 													Liveness {live.liveness ? "on" : "unavailable"} ·
 													Match threshold {live.threshold}
 													{!status.distribution && " (uncalibrated)"}
@@ -950,7 +945,7 @@ export function App() {
 													? "Unavailable in this build"
 													: live.liveness
 														? "On"
-														: "Unavailable · accepted in development mode only",
+														: "Unavailable · monitoring without liveness checks",
 												"Automatic locking": live
 													? `${live.dryRun ? "Dry run" : "Real lock"} · ${live.state}`
 													: "Off",

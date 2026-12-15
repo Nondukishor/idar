@@ -388,10 +388,12 @@ it("turns protection on from the overview on macOS", async () => {
 	).toEqual([{ dryRun: false }, { dryRun: true }]);
 });
 
-it("labels development mode and shows live verification", async () => {
+it("shows verification and safety details without development labels", async () => {
 	ipc.mockResolvedValue(live("verified"));
 	render(<App />);
 	await screen.findByText("Protection is on");
+	expect(screen.queryByText(/Development build|Development mode/i)).toBeNull();
+	expect(screen.getByText(/Match threshold .*uncalibrated/)).toBeTruthy();
 	expect(screen.getByText(/Dry-run lock · Liveness unavailable/)).toBeTruthy();
 	expect(screen.getByText("Just now")).toBeTruthy();
 	expect(screen.queryByText("Turn on protection")).toBeNull();
@@ -399,7 +401,7 @@ it("labels development mode and shows live verification", async () => {
 	fireEvent.click(button("Diagnostics"));
 	expect(
 		screen.getByText("Passive liveness").nextElementSibling?.textContent,
-	).toBe("Unavailable · accepted in development mode only");
+	).toBe("Unavailable · monitoring without liveness checks");
 	expect(
 		screen.getByText("Automatic locking").nextElementSibling?.textContent,
 	).toBe("Dry run · verified");
