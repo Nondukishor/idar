@@ -79,3 +79,86 @@ fn both_profiles_use_simulated_time() {
     assert_eq!(run(Preference::Strict), Ok(500));
     assert_eq!(run(Preference::Balanced), Ok(1500));
 }
+
+pub fn shield(local: &super::Snapshot, meeting: Duration) -> super::Reply<&'static str> {
+    let ms = Duration::from_millis;
+    let confirm = u64::from(local.shield.confirm_ms);
+    let restore = u64::from(local.shield.restore_ms);
+    let settings = Settings {
+        profile: if local.profile == Preference::Strict {
+            Profile::Strict
+        } else {
+            Profile::Balanced
+        },
+        startup: ms(1000),
+        freshness: ms(250),
+        bystander: ms(confirm),
+        restore_after: (!local.shield.apps.is_empty()).then_some(ms(restore)),
+        confirmation: ms(500),
+        retry_delay: ms(100),
+        attempts: 2,
+        max_pause: ms(60000),
+    };
+    let error = "The bystander simulation did not complete.";
+    let mut policy = Policy::start(settings, Duration::ZERO).ok_or(error)?;
+    let mut covered = false;
+    for t in (0..=confirm + restore + 400).step_by(50) {
+        let observation = Observation {
+            identity: Identity::Owner,
+            quality_ok: true,
+            track_id: 1,
+            fresh: true,
+            health: Health::Healthy,
+            additional_faces: u32::from(t > 0 && t <= confirm + 100),
+            liveness: Some(LivenessEvidence {
+                captured: ms(t),
+                sequence: t,
+                track_id: 1,
+                verdict: Liveness::Live,
+            }),
+        };
+        match policy.step(
+            ms(t),
+            Event::Sample {
+                captured: ms(t),
+                sequence: t,
+                observation,
+            },
+        ) {
+            Effect::Cover => covered = true,
+            Effect::Uncover if covered => {
+                return Ok("Simulation passed. Covers lifted after stable owner verification.");
+            }
+            Effect::RequestLock => {
+                return Ok("Simulation requested a lock. No Windows action was taken.");
+            }
+            _ => {}
+        }
+        if t == 0 && !meeting.is_zero() {
+            policy.step(ms(0), Event::AuthorizedMeeting(meeting));
+            if policy.status().meeting_until.is_none() {
+                return Err(error);
+            }
+        }
+    }
+    if !meeting.is_zero() && !covered {
+        Ok("Simulation finished without a cover during the meeting scenario.")
+    } else {
+        Err(error)
+    }
+}
+
+#[test]
+fn bystander_scenarios() {
+    let mut local = super::Snapshot::default();
+    assert!(shield(&local, Duration::ZERO).unwrap().contains("lock"));
+    local.shield.apps.push("synthetic.exe".into());
+    assert!(shield(&local, Duration::ZERO).unwrap().contains("lifted"));
+    assert!(
+        shield(&local, Duration::from_secs(60))
+            .unwrap()
+            .contains("meeting")
+    );
+    local.profile = Preference::Strict;
+    assert!(shield(&local, Duration::ZERO).unwrap().contains("lock"));
+}

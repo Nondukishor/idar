@@ -658,3 +658,24 @@ dialog .actions {
 body {
 	margin: 0;
 }
+
+.shield-settings {
+	display: grid;
+	gap: 14px;
+	min-width: 0;
+}
+.app-list {
+	max-height: 190px;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+.app-list:empty {
+	display: none;
+}
+.app-list label {
+	display: block;
+	padding: 6px 0;
+}
+.shield-settings input {
+	margin-right: 10px;
+}

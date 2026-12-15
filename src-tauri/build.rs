@@ -1,6 +1,10 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "get_status",
+        "list_shield_apps",
+        "set_shield",
+        "set_meeting",
+        "simulate_shield",
         "set_consent",
         "set_profile",
         "set_startup",

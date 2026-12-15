@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
+mod shield;
 
 use fs_platform::Operation;
 use fs_storage::desktop::{Change, Code, DesktopStore, Profile, Snapshot};
@@ -21,6 +22,14 @@ fn access<T>(app: &AppHandle, f: impl FnOnce(&mut DesktopStore) -> std::io::Resu
     f(guard.as_mut().ok_or(STORE_ERROR)?).map_err(|_| STORE_ERROR)
 }
 fn save(app: &AppHandle, change: Change) -> Reply<()> {
+    if matches!(change, Change::Profile(_) | Change::Shield(_)) {
+        let meeting = app.state::<shield::Meeting>();
+        let deadline = meeting.0.lock().map_err(|_| STORE_ERROR)?;
+        if deadline.is_some_and(|end| end > std::time::Instant::now()) {
+            return Err("End the meeting before changing privacy settings.");
+        }
+        return access(app, |db| db.update(change));
+    }
     access(app, |db| db.update(change))
 }
 
@@ -32,11 +41,12 @@ struct Status {
     startup: Option<bool>,
     camera_active: bool,
     armed: bool,
+    meeting_seconds: u64,
     version: String,
 }
 
 #[tauri::command]
-fn get_status(app: AppHandle) -> Reply<Status> {
+async fn get_status(app: AppHandle) -> Reply<Status> {
     #[cfg(windows)]
     let startup = app.autolaunch().is_enabled().ok();
     #[cfg(not(windows))]
@@ -47,6 +57,11 @@ fn get_status(app: AppHandle) -> Reply<Status> {
         startup,
         camera_active: false,
         armed: false,
+        meeting_seconds: app
+            .state::<shield::Meeting>()
+            .remaining()?
+            .as_secs_f64()
+            .ceil() as u64,
         version: app.package_info().version.to_string(),
     })
 }
@@ -180,6 +195,10 @@ fn main() {
     builder
         .invoke_handler(tauri::generate_handler![
             get_status,
+            shield::list_shield_apps,
+            shield::set_shield,
+            shield::set_meeting,
+            shield::simulate_shield,
             set_consent,
             set_profile,
             set_startup,
@@ -196,6 +215,8 @@ fn main() {
             let item =
                 |id: &str, label: &str, on| MenuItem::with_id(app, id, label, on, None::<&str>);
             let status = item("status", "Protection off", false)?;
+            app.manage(status.clone());
+            app.manage(shield::Meeting::default());
             let open = item("open", "Open FaceSentinel", true)?;
             let lock = item("lock", "Lock now", cfg!(windows))?;
             let pause = item("pause", "Pause protection", false)?;

@@ -29,6 +29,7 @@ pub enum Code {
     LockSubmitted,
     LockFailed,
     RetentionChanged,
+    ShieldChanged,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -40,7 +41,39 @@ pub struct Entry {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ShieldPrefs {
+    pub apps: Vec<String>,
+    pub confirm_ms: u16,
+    pub restore_ms: u16,
+}
+impl Default for ShieldPrefs {
+    fn default() -> Self {
+        Self {
+            apps: vec![],
+            confirm_ms: 300,
+            restore_ms: 1000,
+        }
+    }
+}
+impl ShieldPrefs {
+    pub fn valid(&self) -> bool {
+        (100..=2000).contains(&self.confirm_ms)
+            && (250..=5000).contains(&self.restore_ms)
+            && self.apps.len() <= 16
+            && self.apps.iter().enumerate().all(|(i, path)| {
+                !path.is_empty()
+                    && path.len() <= 1024
+                    && !path.chars().any(char::is_control)
+                    && !self.apps[..i].contains(path)
+            })
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(default)]
+    pub shield: ShieldPrefs,
     version: u8,
     pub consent: bool,
     pub profile: Profile,
@@ -52,6 +85,7 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             version: 1,
+            shield: ShieldPrefs::default(),
             consent: false,
             profile: Profile::default(),
             retention_days: 30,
@@ -63,6 +97,7 @@ impl Default for Snapshot {
 pub enum Change {
     Consent(bool),
     Profile(Profile),
+    Shield(ShieldPrefs),
     Retention(u16),
     Clear,
     Record(Code),
@@ -83,6 +118,13 @@ impl Snapshot {
                 } else {
                     Code::ConsentRevoked
                 }
+            }
+            Change::Shield(prefs) => {
+                if !prefs.valid() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                self.shield = prefs;
+                Code::ShieldChanged
             }
             Change::Profile(profile) => {
                 self.profile = profile;
@@ -118,6 +160,9 @@ fn now() -> io::Result<u64> {
 fn write(dir: &Path, name: &str, data: &impl Serialize) -> io::Result<PathBuf> {
     let mut tmp = NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut tmp, data)?;
+    if tmp.as_file().metadata()?.len() > 65536 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     tmp.as_file().sync_all()?;
     let dest = dir.join(name);
     tmp.persist(&dest).map_err(|e| e.error)?;
@@ -138,6 +183,7 @@ impl DesktopStore {
             Err(e) => return Err(e),
         };
         if data.version != 1
+            || !data.shield.valid()
             || !(1..=365).contains(&data.retention_days)
             || data.events.len() > LIMIT
             || data.events.iter().any(|e| e.at > 253_402_300_799)
@@ -172,6 +218,36 @@ impl DesktopStore {
     }
 }
 
+#[test]
+fn legacy_settings_and_private_app_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(FILE),
+        r#"{"version":1,"consent":false,"profile":"balanced","retentionDays":30,"events":[]}"#,
+    )
+    .unwrap();
+    let mut store = DesktopStore::open(dir.path().into()).unwrap();
+    let mut prefs = store.snapshot().unwrap().shield;
+    assert!(prefs.apps.is_empty());
+    prefs.apps.push("private.exe".into());
+    store.update(Change::Shield(prefs.clone())).unwrap();
+    prefs.apps.push("private.exe".into());
+    assert!(store.update(Change::Shield(prefs)).is_err());
+    assert!(
+        !std::fs::read_to_string(store.export().unwrap())
+            .unwrap()
+            .contains("private.exe")
+    );
+    assert_eq!(
+        DesktopStore::open(dir.path().into())
+            .unwrap()
+            .snapshot()
+            .unwrap()
+            .shield
+            .apps,
+        ["private.exe"]
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;

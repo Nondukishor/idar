@@ -1,3 +1,4 @@
+import { ShieldSettings } from "./ShieldSettings";
 import { useEffect, useState, useRef, useCallback } from "react";
 
 import {
@@ -143,6 +144,12 @@ export function App() {
 			working(false);
 		}
 	}
+	const meetingActive = Boolean(status?.meetingSeconds);
+	useEffect(() => {
+		if (!meetingActive) return;
+		const timer = window.setInterval(refresh, 1000);
+		return () => window.clearInterval(timer);
+	}, [meetingActive, refresh]);
 	const local = status?.local;
 	const windows = status?.windows === true;
 	const strict = local?.profile === "strict";
@@ -567,13 +574,12 @@ export function App() {
 											</button>
 										</div>
 									</section>
-									<section className="card">
-										<h2>Privacy shield</h2>
-										<p>
-											App selection will be available when bystander detection
-											and window protection are supported.
-										</p>
-									</section>
+									<ShieldSettings
+										key={JSON.stringify(local.shield)}
+										status={status}
+										busy={busy}
+										run={run}
+									/>
 								</>
 							)}
 							{page === "Activity" && (

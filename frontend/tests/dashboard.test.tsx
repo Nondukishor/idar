@@ -21,7 +21,14 @@ const base = {
 	version: "0.1.0",
 	cameraActive: false,
 	armed: false,
-	local: { consent: false, profile: "balanced", retentionDays: 30, events: [] },
+	meetingSeconds: 0,
+	local: {
+		shield: { apps: [], confirmMs: 300, restoreMs: 1000 },
+		consent: false,
+		profile: "balanced",
+		retentionDays: 30,
+		events: [],
+	},
 };
 const button = (name: string) => screen.getByRole("button", { name });
 beforeEach(() => {
@@ -120,4 +127,31 @@ it("keeps unavailable liveness explicit in Diagnostics", async () => {
 	expect(
 		screen.getByText("Passive liveness").nextElementSibling?.textContent,
 	).toBe("Unavailable in this build");
+});
+
+it("requires separate consent before saving executable paths", async () => {
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	ipc.mockResolvedValueOnce(["private.exe"]);
+	fireEvent.click(button("List open apps"));
+	fireEvent.click(await screen.findByLabelText("private.exe"));
+	expect(button("Verify and save").disabled).toBe(true);
+	fireEvent.click(screen.getByLabelText(/I agree to store/));
+	fireEvent.click(button("Verify and save"));
+	await screen.findByText(/Privacy settings saved/);
+	expect(ipc).toHaveBeenCalledWith("set_shield", {
+		prefs: { ...base.local.shield, apps: ["private.exe"] },
+		consent: true,
+	});
+});
+it("allows early termination of a meeting", async () => {
+	ipc.mockResolvedValueOnce({ ...base, meetingSeconds: 90 });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	screen.getByText("1:30 remaining");
+	fireEvent.click(button("End meeting"));
+	await screen.findByText("Meeting ended.");
+	expect(ipc).toHaveBeenCalledWith("set_meeting", { minutes: 0 });
 });
