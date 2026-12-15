@@ -3,9 +3,9 @@
 	"version": "0.1.0",
 	"identifier": "dev.facesentinel.desktop",
 	"build": {
-		"beforeDevCommand": "npm run dev",
+		"beforeDevCommand": "npm --prefix frontend run dev",
 		"devUrl": "http://127.0.0.1:1420",
-		"beforeBuildCommand": "npm run build",
+		"beforeBuildCommand": "npm --prefix frontend run build",
 		"frontendDist": "../frontend/dist"
 	},
 	"app": {

@@ -12,6 +12,17 @@ npm --prefix frontend ci
 npm --prefix frontend run desktop -- dev
 ```
 
+To build a local macOS disk image, install the frontend dependencies once
+with `npm --prefix frontend ci`, then run this from the repository root on macOS.
+
+```sh
+pnpm run tauri build -- --bundles dmg
+```
+
+The root script uses the Tauri CLI pinned in the frontend lockfile. Find the
+disk image in `target/release/bundle/dmg/`. Distribution signing and
+notarization require separate configuration.
+
 For a debug executable without launching the UI, run
 `npm --prefix frontend run desktop -- build --debug --no-bundle`.
 See [progress](PROGRESS.md) for checks and [the specification](plan.md) for scope.
