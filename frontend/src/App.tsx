@@ -115,7 +115,7 @@ function describe(m: LiveMonitor, os: string): { title: string; text: string } {
 		case "starting":
 			return {
 				title: "Looking for you",
-				text: "The camera is starting. Face the screen so FaceSentinel can verify you.",
+				text: "The camera is starting. Face the screen so IDAR can verify you.",
 			};
 		case "verified":
 			if (m.nextCheckSeconds != null) {
@@ -153,7 +153,7 @@ function describe(m: LiveMonitor, os: string): { title: string; text: string } {
 			return m.state === "locked"
 				? {
 						title: "Locked",
-						text: `${why} Sign in to ${os} to unlock. FaceSentinel verifies you again afterwards. If this page still shows Locked after you signed in, choose Resume monitoring.`,
+						text: `${why} Sign in to ${os} to unlock. IDAR verifies you again afterwards. If this page still shows Locked after you signed in, choose Resume monitoring.`,
 					}
 				: {
 						title: "Locking",
@@ -254,8 +254,7 @@ export function App() {
 	const arm = (mode = dryRun) =>
 		run(async () => {
 			await execute("arm", { dryRun: mode });
-			const kept =
-				" It stays on after FaceSentinel restarts until you turn it off.";
+			const kept = " It stays on after IDAR restarts until you turn it off.";
 			return mode
 				? `Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.${kept}`
 				: `Protection is on. Your Mac locks when you step away.${kept}`;
@@ -306,7 +305,9 @@ export function App() {
 			<aside className={menu ? "open" : ""}>
 				<div className="brand">
 					<img src="/facesentinel.svg" width="44" height="44" alt="" />
-					FaceSentinel
+					<span>
+						IDAR<small className="brand-subtitle">Desk Auth Risk</small>
+					</span>
 				</div>
 				<nav aria-label="Main">
 					{links.map((name, i) => {
@@ -393,7 +394,7 @@ export function App() {
 					{!status && !error && <p>Reading local settings…</p>}
 					{status?.restoreError && !armed && (
 						<div className="banner error" role="alert">
-							Protection was on but didn't start after FaceSentinel opened:{" "}
+							Protection was on but didn't start after IDAR opened:{" "}
 							{status.restoreError}
 							<button
 								type="button"
@@ -432,7 +433,7 @@ export function App() {
 												{live
 													? describe(live, os).text
 													: mac
-														? "For real locking, FaceSentinel opens Accessibility settings if permission is missing. Enable FaceSentinel there, then return and turn on protection."
+														? "For real locking, IDAR opens Accessibility settings if permission is missing. Enable IDAR there, then return and turn on protection."
 														: windows
 															? "Turn on protection to watch for you with the camera. Windows locks your session when you step away."
 															: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
@@ -577,9 +578,9 @@ export function App() {
 												<VideoOff />
 												<h2>Camera and privacy</h2>
 												<p>
-													FaceSentinel will need your camera to check your
-													presence. Frames stay in memory. Enrollment would save
-													an encrypted face template on this computer.
+													IDAR will need your camera to check your presence.
+													Frames stay in memory. Enrollment would save an
+													encrypted face template on this computer.
 												</p>
 												<p>
 													{mac
@@ -789,13 +790,13 @@ export function App() {
 												<h2>Launch at sign-in</h2>
 												<p>
 													{mac
-														? "Start FaceSentinel in the menu bar when you log in. macOS may open the dashboard and ask you to approve the login item in System Settings. If protection was on, it turns back on and must recognise you within 10 seconds."
-														: "Start FaceSentinel in the notification area when you sign in. If protection was on, it turns back on and must recognise you within 10 seconds."}
+														? "Start IDAR in the menu bar when you log in. macOS may open the dashboard and ask you to approve the login item in System Settings. If protection was on, it turns back on and must recognise you within 10 seconds."
+														: "Start IDAR in the notification area when you sign in. If protection was on, it turns back on and must recognise you within 10 seconds."}
 												</p>
 												{mac && status.startupPending && (
 													<p role="status">
-														Approve FaceSentinel in System Settings › General ›
-														Login Items. Return here to check the result.
+														Approve IDAR in System Settings › General › Login
+														Items. Return here to check the result.
 													</p>
 												)}
 												{mac && status.legacyStartup && (
@@ -940,7 +941,7 @@ export function App() {
 										<dl>
 											{Object.entries({
 												"Desktop runtime": desktop
-													? `FaceSentinel ${status.version}`
+													? `IDAR ${status.version}`
 													: "Browser preview",
 												"System integration": mac
 													? "macOS detected"
@@ -1011,8 +1012,8 @@ export function App() {
 									<ShieldOff />
 									<h2>Keep access to your computer</h2>
 									<p>
-										Use {os} sign-in to unlock your session. FaceSentinel cannot
-										sign you in or reset your OS credentials.
+										Use {os} sign-in to unlock your session. IDAR cannot sign
+										you in or reset your OS credentials.
 									</p>
 									<h3>If verification fails</h3>
 									<p>

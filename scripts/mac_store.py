@@ -38,7 +38,7 @@ def profile_entitlements(profile, team, fingerprint, now):
         raise ValueError("Choose a Mac App Store distribution profile")
     app_id = allowed[APP_ID]
     if not any(app_id == prefix + "." + ID for prefix in profile["ApplicationIdentifierPrefix"]):
-        raise ValueError("Profile must match FaceSentinel's explicit App ID")
+        raise ValueError("Profile must match IDAR's explicit App ID")
     groups = allowed.get(GROUPS, [])
     if app_id not in groups and app_id.split(".", 1)[0] + ".*" not in groups:
         raise ValueError("Missing profile authorization for the app Keychain group")
@@ -125,18 +125,18 @@ def build(preview):
             raise ValueError("Commit changes before building the Store release")
     subprocess.run(["node", "scripts/tauri.mjs", "build", "--bundles", "app", "--no-sign"],
                    env=env, cwd=ROOT, check=True)
-    app = ROOT / "target/release/bundle/macos/FaceSentinel.app"
+    app = ROOT / "target/release/bundle/macos/IDAR.app"
     contents = app / "Contents"
     if not preview:
         (contents / "embedded.provisionprofile").write_bytes(profile_bytes)
-    signing = destination / "FaceSentinel.entitlements"
+    signing = destination / "IDAR.entitlements"
     signing.write_bytes(plistlib.dumps(expected))
     cmd = ["codesign", "--force", "--sign", signer, "--entitlements", signing]
     if not preview:
         cmd += ["--options", "runtime", "--timestamp"]
     subprocess.run([*cmd, app], check=True)
     inspect_app(app, expected, number, team)
-    pkg = destination / ("FaceSentinel-UNSIGNED-TEST.pkg" if preview else "FaceSentinel.pkg")
+    pkg = destination / ("IDAR-UNSIGNED-TEST.pkg" if preview else "IDAR.pkg")
     command = ["productbuild", "--component", app, "/Applications"]
     if not preview:
         command += ["--sign", installer]
@@ -146,7 +146,7 @@ def build(preview):
     with tempfile.TemporaryDirectory() as directory:
         expanded = Path(directory) / "expanded"
         subprocess.run(["pkgutil", "--expand-full", pkg, expanded], check=True)
-        apps = list(expanded.rglob("FaceSentinel.app"))
+        apps = list(expanded.rglob("IDAR.app"))
         if len(apps) != 1:
             raise ValueError("Unexpected installer payload")
         inspect_app(apps[0], expected, number, team)

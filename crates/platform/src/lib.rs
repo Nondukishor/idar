@@ -84,27 +84,25 @@ impl WindowsVerifier {
         use windows_future::IAsyncOperation;
         let pause;
         let prompt = match operation {
-            Operation::ConfigureShield => {
-                "Change the FaceSentinel privacy shield app list or timing"
-            }
+            Operation::ConfigureShield => "Change the IDAR privacy shield app list or timing",
             Operation::Meeting(duration) => {
                 pause = format!(
-                    "Suppress FaceSentinel bystander covers for {} minutes. Owner checks continue.",
+                    "Suppress IDAR bystander covers for {} minutes. Owner checks continue.",
                     duration.as_secs() / 60
                 );
                 &pause
             }
-            Operation::ClearActivity => "Clear FaceSentinel activity history",
-            Operation::ChangeRetention => "Change FaceSentinel activity retention",
-            Operation::UpdateProfile => "Change your FaceSentinel absence profile",
-            Operation::ChangeStartup => "Change FaceSentinel launch at sign-in",
-            Operation::TestVerification => "Test Windows verification for FaceSentinel setup",
-            Operation::BeginEnrollment => "Start FaceSentinel enrollment",
-            Operation::SaveEnrollment => "Save or replace your FaceSentinel enrollment",
-            Operation::DeleteEnrollment => "Delete your FaceSentinel enrollment",
-            Operation::DisableProtection => "Disable FaceSentinel protection",
+            Operation::ClearActivity => "Clear IDAR activity history",
+            Operation::ChangeRetention => "Change IDAR activity retention",
+            Operation::UpdateProfile => "Change your IDAR absence profile",
+            Operation::ChangeStartup => "Change IDAR launch at sign-in",
+            Operation::TestVerification => "Test Windows verification for IDAR setup",
+            Operation::BeginEnrollment => "Start IDAR enrollment",
+            Operation::SaveEnrollment => "Save or replace your IDAR enrollment",
+            Operation::DeleteEnrollment => "Delete your IDAR enrollment",
+            Operation::DisableProtection => "Disable IDAR protection",
             Operation::Pause(duration) => {
-                pause = format!("Pause FaceSentinel protection for {duration:?}");
+                pause = format!("Pause IDAR protection for {duration:?}");
                 &pause
             }
         };

@@ -1,4 +1,4 @@
-# FaceSentinel on the Mac App Store
+# IDAR on the Mac App Store
 
 Target the Utilities category, macOS 13 or later for SMAppService, and
 the architecture of the build Mac. Only Apple silicon packaging has been
@@ -34,7 +34,7 @@ the following steps.
 4. From a clean reviewed revision run `pnpm run store:package`. The script
    checks profile grants, signs the nested runtime before hashing it,
    embeds the profile and signs the app and installer. The candidate is
-   under `target/mac-store/distribution/<number>/FaceSentinel.pkg`.
+   under `target/mac-store/distribution/<number>/IDAR.pkg`.
    Discard output on any failure. No command here uploads anything.
 5. Validate with current Apple tooling and follow Apple's
    [upload instructions](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)
@@ -54,7 +54,8 @@ the following steps.
 - Publish only privacy.html, support.html, help.css, help.js and
   facesentinel.svg from frontend/public together over HTTPS. Add real
   publisher contact details and a monitored support channel before hosting.
-  Enter both public URLs in App Store Connect. Check the links in the
+  Use [Privacy Policy](https://idar.isauthrisk.com/privacy.html) and
+  [Support](https://idar.isauthrisk.com/support.html) in App Store Connect once live. Check the links in the
   packaged webview and on a device without the app.
 - Review [App Privacy answers](https://developer.apple.com/app-store/app-privacy-details/)
   and PrivacyInfo.xcprivacy against the final binary and every dependency.
@@ -67,9 +68,9 @@ the following steps.
 
 ## Listing draft for verified features
 
-**FaceSentinel** · Local presence checks for Mac
+**IDAR** · Desk Auth Risk
 
-FaceSentinel checks whether you’re at your Mac using its camera. Choose
+IDAR checks whether you’re at your Mac using its camera. Choose
 Strict for continuous checks or Balanced to pause the camera for five
 seconds after a successful check. Review recent activity and manage your
 enrollment locally. Keep your Mac’s automatic screen lock enabled.

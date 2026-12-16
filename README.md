@@ -1,4 +1,4 @@
-# FaceSentinel
+# IDAR — Desk Auth Risk
 
 See [Mac App Store preparation](docs/mac-store.md) and run `pnpm run store:check` for missing release inputs.
 

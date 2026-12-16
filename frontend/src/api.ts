@@ -11,7 +11,7 @@ export const labels = {
 	shieldChanged: "Privacy shield settings changed",
 	enrollmentSaved: "Face enrollment saved",
 	enrollmentDeleted: "Face enrollment deleted",
-	opened: "FaceSentinel opened",
+	opened: "IDAR opened",
 	consentGranted: "Camera consent recorded",
 	consentRevoked: "Camera consent withdrawn",
 	profileChanged: "Absence profile changed",

@@ -41,7 +41,7 @@ impl Tray {
             let _ = tray.status.set_text(text);
         }
         if let Some(icon) = app.tray_by_id("main") {
-            let _ = icon.set_tooltip(Some(format!("FaceSentinel · {text}")));
+            let _ = icon.set_tooltip(Some(format!("IDAR · {text}")));
             let _ = icon.set_title(title);
         }
     }
@@ -57,7 +57,7 @@ impl Tray {
 const PAUSES: [u64; 3] = [5, 10, 15];
 
 type Store = Mutex<Option<DesktopStore>>;
-const STORE_ERROR: &str = "Local settings are unavailable. Protection remains off. Check your app data folder and restart FaceSentinel.";
+const STORE_ERROR: &str = "Local settings are unavailable. Protection remains off. Check your app data folder and restart IDAR.";
 fn access<T>(app: &AppHandle, f: impl FnOnce(&mut DesktopStore) -> std::io::Result<T>) -> Reply<T> {
     let state = app.state::<Store>();
     let mut guard = state.lock().map_err(|_| STORE_ERROR)?;
@@ -535,7 +535,7 @@ fn main() {
                 let handle = app.handle().clone();
                 platform::observe(move |event| monitor::session(&handle, event));
             }
-            let open = item("open", "Open FaceSentinel", true)?;
+            let open = item("open", "Open IDAR", true)?;
             let lock = item("lock", "Lock now", cfg!(any(windows, target_os = "macos")))?;
             let choices = PAUSES
                 .iter()
@@ -548,7 +548,7 @@ fn main() {
             let pause =
                 Submenu::with_id_and_items(app, "pause", "Pause protection", false, &choices)?;
             let resume = item("resume", "Resume protection", false)?;
-            let quit = item("quit", "Quit FaceSentinel", true)?;
+            let quit = item("quit", "Quit IDAR", true)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu =
                 Menu::with_items(app, &[&status, &open, &lock, &pause, &resume, &sep, &quit])?;
@@ -564,7 +564,7 @@ fn main() {
             TrayIconBuilder::with_id("main")
                 .icon(icon)
                 .icon_as_template(cfg!(target_os = "macos"))
-                .tooltip("FaceSentinel · Protection off")
+                .tooltip("IDAR · Protection off")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show(app),
@@ -603,7 +603,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("failed to build FaceSentinel")
+        .expect("failed to build IDAR")
         .run(|app, event| {
             // The app menu's Quit (Cmd+Q) arrives without a code. While
             // protection is on it needs the same verification as the tray.

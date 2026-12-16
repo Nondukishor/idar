@@ -25,7 +25,7 @@ export function CameraChoice({
 						? "Turn off protection to change cameras."
 						: saved
 							? "Enrollment and protection use the same saved camera. List cameras to check or change it."
-							: "With one camera, FaceSentinel remembers it on first use. With several cameras, choose one before starting."}
+							: "With one camera, IDAR remembers it on first use. With several cameras, choose one before starting."}
 			</p>
 			{missing && (
 				<p role="alert">

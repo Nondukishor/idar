@@ -618,3 +618,10 @@ checks and synthetic three-model inference. Rust formatting and Clippy passed,
 and 12 Mac Python tests passed. Frontend lint and production build passed.
 No install, live monitoring, signed Store test or upload was performed.
 See docs/mac-store.md for outstanding credentials, evidence and review.
+
+## 2026-12-16 · IDAR rename
+
+Renamed the app to IDAR (Desk Auth Risk). Retained dev.facesentinel.desktop,
+the existing storage keys and evaluation directory. The offline pages reference
+https://idar.isauthrisk.com/privacy.html and https://idar.isauthrisk.com/support.html.
+DNS did not resolve during preparation. Hosting and public verification remain open.

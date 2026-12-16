@@ -1,4 +1,4 @@
-//! Visual privacy only. Covers are owned by FaceSentinel, never by the selected application.
+//! Visual privacy only. Covers are owned by IDAR, never by the selected application.
 use super::PlatformError;
 
 pub trait Shield: Send {

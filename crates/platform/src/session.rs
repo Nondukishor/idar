@@ -128,7 +128,7 @@ pub fn observe(callback: impl Fn(SessionEvent) + Send + 'static) -> Result<(), P
                 CreateWindowExW(
                     Default::default(),
                     class.lpszClassName,
-                    w!("FaceSentinel session"),
+                    w!("IDAR session"),
                     WS_OVERLAPPED,
                     0,
                     0,

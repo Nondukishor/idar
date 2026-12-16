@@ -1,9 +1,9 @@
-# FaceSentinel for Mac
+# IDAR for Mac
 
 ## Privacy and controls
 
 Camera use requires consent in Setup and macOS camera access. Enrollment
-and monitoring process frames locally. FaceSentinel does not save or upload
+and monitoring process frames locally. IDAR does not save or upload
 the frames. Enrollment stores face templates in Keychain. The distribution
 configuration uses the data protection Keychain. Local builds use the login
 Keychain. Treat templates as sensitive biometric data.
@@ -34,8 +34,8 @@ shielding keep the camera running in Balanced mode.
    If deletion fails, keep the app installed to retry. Removing an app
    alone can leave its Keychain items behind. After an interrupted upgrade
    verify both the old and new enrollment stores before removing either app.
-3. Quit from the menu bar. Remove FaceSentinel from Applications. For
-   complete local settings removal delete only your FaceSentinel folder
+3. Quit from the menu bar. Remove IDAR from Applications. For
+   complete local settings removal delete only your IDAR folder
    at ~/Library/Application Support/dev.facesentinel.desktop (inside the
    app container’s Data directory for sandboxed builds), including
    activity-export.json. Delete any other export copies and remove the

@@ -8,8 +8,8 @@ npm --prefix frontend run desktop -- dev
 ```
 
 The dashboard starts with protection off. Closing its window hides it to the
-tray or menu bar. Use Open FaceSentinel there to return. A second launch
-requests focus for the same dashboard. Use Quit FaceSentinel to exit.
+tray or menu bar. Use Open IDAR there to return. A second launch
+requests focus for the same dashboard. Use Quit IDAR to exit.
 
 ## What works in this build
 

@@ -206,7 +206,7 @@ mod live {
         shared: Arc<Mutex<Shared>>,
         cancel: Arc<AtomicBool>,
     }
-    const BUSY: &str = "Enrollment state is unavailable. Restart FaceSentinel.";
+    const BUSY: &str = "Enrollment state is unavailable. Restart IDAR.";
 
     #[cfg(target_os = "macos")]
     fn quality() -> Quality {

@@ -20,9 +20,9 @@ trait Login {
 
 struct System<'a>(&'a AppHandle);
 const UNAVAILABLE: &str =
-    "Login items are unavailable. Install FaceSentinel in Applications on macOS 13 or later.";
+    "Login items are unavailable. Install IDAR in Applications on macOS 13 or later.";
 const APPROVAL: &str =
-    "Allow FaceSentinel in System Settings › General › Login Items, then check Settings again.";
+    "Allow IDAR in System Settings › General › Login Items, then check Settings again.";
 const LEGACY: &str = "Could not update the previous login item. Check Login Items and try again.";
 impl Login for System<'_> {
     fn status(&self) -> State {

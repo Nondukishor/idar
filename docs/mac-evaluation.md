@@ -66,7 +66,7 @@ from the same build.
 
 ```sh
 python3 -I scripts/mac_evaluation.py check-upgrade \
-  --app /Volumes/FaceSentinel/FaceSentinel.app --team "$APPLE_TEAM_ID"
+  --app /Volumes/IDAR/IDAR.app --team "$APPLE_TEAM_ID"
 ```
 
 This checks signature integrity, Developer ID, team, identifier and asset

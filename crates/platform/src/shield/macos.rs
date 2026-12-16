@@ -35,7 +35,7 @@ impl App for Running {
     }
 }
 
-/// Regular (Dock) apps other than FaceSentinel itself.
+/// Regular (Dock) apps other than IDAR itself.
 fn running() -> Vec<Running> {
     let me = std::process::id() as i32;
     NSWorkspace::sharedWorkspace()

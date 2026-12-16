@@ -141,7 +141,7 @@ it("does not clear history on cancel or failed verification", async () => {
 	fireEvent.click(button("Clear"));
 	fireEvent.click(button("Clear activity"));
 	await screen.findByText("Verification denied");
-	expect(screen.getByText("FaceSentinel opened")).toBeTruthy();
+	expect(screen.getByText("IDAR opened")).toBeTruthy();
 });
 
 it("shows why a lock was requested in the activity list", async () => {
@@ -160,9 +160,7 @@ it("shows why a lock was requested in the activity list", async () => {
 	expect(
 		screen.getByText("Lock requested").querySelector("small")?.textContent,
 	).toBe("You were out of view for longer than the absence window.");
-	expect(
-		screen.getByText("FaceSentinel opened").querySelector("small"),
-	).toBeNull();
+	expect(screen.getByText("IDAR opened").querySelector("small")).toBeNull();
 });
 
 it("keeps unavailable liveness explicit in Diagnostics", async () => {
@@ -199,7 +197,7 @@ it("lets macOS choose apps to hide and requires protection for meetings", async 
 	ipc.mockResolvedValueOnce(["/Applications/Mail.app"]);
 	fireEvent.click(button("List open apps"));
 	fireEvent.click(await screen.findByLabelText("/Applications/Mail.app"));
-	screen.getByLabelText(/allow FaceSentinel to hide these apps/);
+	screen.getByLabelText(/allow IDAR to hide these apps/);
 });
 it("allows early termination of a meeting", async () => {
 	ipc.mockResolvedValueOnce({ ...base, meetingSeconds: 90 });
@@ -474,10 +472,10 @@ it("offers retry or turn off when remembered protection failed to start", async 
 		local: { ...mac.local, protection: { dryRun: true } },
 	});
 	render(<App />);
-	await screen.findByText(/didn't start after FaceSentinel opened/);
+	await screen.findByText(/didn't start after IDAR opened/);
 	ipc.mockResolvedValueOnce(null);
 	fireEvent.click(button("Try again"));
-	await screen.findByText(/stays on after FaceSentinel restarts/);
+	await screen.findByText(/stays on after IDAR restarts/);
 	expect(ipc.mock.calls.find(([cmd]) => cmd === "arm")?.[1]).toEqual({
 		dryRun: true,
 	});
@@ -489,7 +487,7 @@ it("lets macOS change launch at login", async () => {
 	render(<App />);
 	await screen.findByText("Protection is off");
 	fireEvent.click(button("Settings"));
-	expect(screen.getByText(/Start FaceSentinel in the menu bar/)).toBeTruthy();
+	expect(screen.getByText(/Start IDAR in the menu bar/)).toBeTruthy();
 	const toggle = screen.getByRole("switch");
 	expect(toggle.disabled).toBe(false);
 	ipc.mockResolvedValueOnce(null);
@@ -678,7 +676,7 @@ it("shows pending Mac approval separately from active startup", async () => {
 	render(<App />);
 	await screen.findByText("Protection is off");
 	fireEvent.click(button("Settings"));
-	screen.getByText(/Approve FaceSentinel in System Settings/);
+	screen.getByText(/Approve IDAR in System Settings/);
 	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
 });
 

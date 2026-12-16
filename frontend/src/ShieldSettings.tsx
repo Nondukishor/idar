@@ -125,7 +125,7 @@ export function ShieldSettings({
 						/>
 						{status.windows
 							? "I agree to store these executable paths locally and allow covers over their windows."
-							: "I agree to store these app paths locally and allow FaceSentinel to hide these apps."}
+							: "I agree to store these app paths locally and allow IDAR to hide these apps."}
 					</label>
 				)}
 				<div className="actions">

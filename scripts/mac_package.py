@@ -31,7 +31,7 @@ def mount(dmg):
     with tempfile.TemporaryDirectory() as folder:
         run("/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", folder, dmg)
         try:
-            yield Path(folder) / "FaceSentinel.app"
+            yield Path(folder) / "IDAR.app"
         finally:
             run("/usr/bin/hdiutil", "detach", folder)
 
@@ -39,7 +39,7 @@ def mount(dmg):
 def compare(app):
     contents = app / "Contents"
     if app.is_symlink() or not app.is_dir():
-        raise ValueError("Expected FaceSentinel.app on image")
+        raise ValueError("Expected IDAR.app on image")
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     version = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())["version"]
     if info["CFBundleIdentifier"] != "dev.facesentinel.desktop" or info["CFBundleShortVersionString"] != version:

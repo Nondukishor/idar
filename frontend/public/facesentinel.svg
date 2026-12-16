@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>FaceSentinel</title>
+  <title>IDAR</title>
   <defs>
     <linearGradient id="edge" x2=".3" y2="1">
       <stop stop-color="#527c86"/><stop offset=".45" stop-color="#123643"/><stop offset="1" stop-color="#040f1b"/>

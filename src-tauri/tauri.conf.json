@@ -1,5 +1,5 @@
 {
-	"productName": "FaceSentinel",
+	"productName": "IDAR",
 	"version": "0.1.0",
 	"identifier": "dev.facesentinel.desktop",
 	"build": {
@@ -11,7 +11,7 @@
 	"app": {
 		"windows": [
 			{
-				"title": "FaceSentinel",
+				"title": "IDAR",
 				"width": 1080,
 				"height": 760,
 				"minWidth": 360,

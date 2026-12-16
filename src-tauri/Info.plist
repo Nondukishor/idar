@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>FaceSentinel uses the camera only while you enroll your face or while protection is on. Frames are processed on this Mac and are never saved or sent anywhere.</string>
+	<string>IDAR uses the camera only while you enroll your face or while protection is on. Frames are processed on this Mac and are never saved or sent anywhere.</string>
 </dict>
 </plist>

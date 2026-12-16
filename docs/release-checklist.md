@@ -29,7 +29,7 @@ marked (auto). It exits non-zero while any of them are open.
       RSS, battery and false locks per hour.
 - [ ] Recovery: a lockout always ends with the normal Windows sign-in.
       Startup can be disabled and the app uninstalled by a standard user
-      without FaceSentinel running. Templates can be deleted after
+      without IDAR running. Templates can be deleted after
       reauthentication. A corrupt template never disables protection silently.
 
 ## Legal and supply chain

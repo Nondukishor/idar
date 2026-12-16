@@ -1,4 +1,4 @@
-# FaceSentinel macOS release qualification
+# IDAR macOS release qualification
 
 The permanent identifier is `dev.facesentinel.desktop`. Keep it and the
 Developer ID team stable across upgrades. See [privacy, supported hardware
@@ -17,7 +17,7 @@ trials and signing secrets out of CI.
 ```sh
 npm --prefix frontend ci
 CI=true pnpm run tauri build -- --bundles dmg
-python3 -IB scripts/mac_package.py inspect target/release/bundle/dmg/FaceSentinel_*.dmg
+python3 -IB scripts/mac_package.py inspect target/release/bundle/dmg/IDAR_*.dmg
 python3 -IB scripts/release.py preflight
 ```
 

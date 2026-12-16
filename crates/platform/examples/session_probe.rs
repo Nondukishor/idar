@@ -64,7 +64,7 @@ fn main() -> Result<(), String> {
         CreateWindowExW(
             Default::default(),
             class.lpszClassName,
-            w!("FaceSentinel diagnostic"),
+            w!("IDAR diagnostic"),
             WS_OVERLAPPED,
             0,
             0,

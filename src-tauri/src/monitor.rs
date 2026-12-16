@@ -174,7 +174,7 @@ mod live {
     /// The armed pipeline, and why remembered protection last failed to start.
     #[derive(Default)]
     pub struct Monitor(Mutex<Option<Armed>>, Mutex<Option<&'static str>>);
-    const BUSY: &str = "Protection state is unavailable. Restart FaceSentinel.";
+    const BUSY: &str = "Protection state is unavailable. Restart IDAR.";
 
     pub fn armed(app: &AppHandle) -> bool {
         app.state::<Monitor>()
@@ -613,8 +613,7 @@ mod live {
     /// The camera turns off and protection resumes by itself when the time is up.
     pub async fn pause(app: &AppHandle, minutes: u64) -> Reply<()> {
         let worker = worker(app)?;
-        let not_verified =
-            "Pausing needs FaceSentinel to see you first. Face the camera, then try again.";
+        let not_verified = "Pausing needs IDAR to see you first. Face the camera, then try again.";
         if worker.status().map(|s| s.state) != Some(State::Verified) {
             return Err(not_verified);
         }

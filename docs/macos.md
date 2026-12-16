@@ -70,7 +70,7 @@ pins its staged runtime and verifies the models and bands before use.
 
 ```sh
 npm --prefix frontend run desktop -- build --debug --bundles app --config '{"bundle":{"active":true}}'
-open target/debug/bundle/macos/FaceSentinel.app
+open target/debug/bundle/macos/IDAR.app
 ```
 
 Open **Setup**, record consent and choose **Verify with Touch ID or
@@ -104,8 +104,8 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 
 1. Enroll as above, then open **Overview** and choose **Turn on
    protection**. Leave **Dry run** unticked for a real lock. If access is
-   missing, FaceSentinel requests permission and opens System Settings
-   at Privacy & Security › Accessibility. Enable FaceSentinel, then
+   missing, IDAR requests permission and opens System Settings
+   at Privacy & Security › Accessibility. Enable IDAR, then
    choose **Turn on protection** again. An automatic launch will
    wait for **Try again** before opening Settings. The
    app checks the models, reads your enrollment from the keychain (macOS
@@ -120,7 +120,7 @@ choose **Verify and save** and verify again. **Replace enrollment** and
    this gap. Detection can take up to five extra seconds plus camera
    startup time, followed by the 1.5 s absence window. Monitoring stays
    continuous during uncertainty, meetings and active shielding.
-   After a confirmed lock the camera stays off. Sign in as usual. FaceSentinel
+   After a confirmed lock the camera stays off. Sign in as usual. IDAR
    starts the camera again and must recognise you within 10 seconds.
    Sleep and wake are handled the same way. In dry run, the dashboard
    instead shows *Would have locked* and **Resume monitoring** starts
@@ -129,7 +129,7 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 4. **Turn off protection** asks for Touch ID or your password. So does
    quitting from the tray or with Cmd+Q while protection is on.
 
-Protection is remembered. After quitting or restarting, FaceSentinel
+Protection is remembered. After quitting or restarting, IDAR
 turns it back on when it opens, and must recognise you within 10 seconds.
 Only **Turn off protection** forgets it. If it cannot start (for example
 the enrollment is missing or a permission was revoked), the window opens

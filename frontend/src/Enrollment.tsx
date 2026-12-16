@@ -266,7 +266,7 @@ export function Enrollment({
 			<p>
 				{report.enrolled
 					? `Templates for one face are stored in ${store} on this computer. Replacing or deleting them requires ${verifier}.`
-					: `After you verify with ${verifier}, FaceSentinel turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
+					: `After you verify with ${verifier}, IDAR turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
 			</p>
 			{mac && report.missing.length > 0 && (
 				<p role="alert">

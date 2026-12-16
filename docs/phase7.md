@@ -115,7 +115,7 @@ Windows virtual machine with a standard user account:
 1. Install. Confirm the SmartScreen publisher, the per-user install path,
    the Start menu entry and that no service or scheduled task was added.
 2. Enable startup in the dashboard. Confirm the HKCU Run value
-   `FaceSentinel` exists.
+   `IDAR` exists.
 3. Update. Run a newer signed installer over the existing install. Confirm
    that settings, the activity log and templates survive and the Run value is kept.
 4. Downgrade. Run an older installer. It must refuse in silent and passive
@@ -128,6 +128,6 @@ Windows virtual machine with a standard user account:
    are gone.
 
 Recovery after a lockout is always the normal Windows sign-in.
-FaceSentinel never blocks it. Before arming exists, document and test a
+IDAR never blocks it. Before arming exists, document and test a
 standard-user path to disable startup without the app: remove the Run
 value, or uninstall from Settings.

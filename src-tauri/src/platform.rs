@@ -13,7 +13,8 @@ mod mac {
     use fs_platform::{MacLocker, ScreenLocker, macos_session};
     pub use fs_storage::{MacEnrollment as Candidate, MacVault as Vault};
 
-    pub const CAMERA_DENIED: &str = "Camera access was denied. Allow FaceSentinel in System Settings › Privacy & Security › Camera.";
+    pub const CAMERA_DENIED: &str =
+        "Camera access was denied. Allow IDAR in System Settings › Privacy & Security › Camera.";
     pub const STORE_REFUSED: &str = "The keychain refused the enrollment. Nothing was saved.";
     pub const STORE_LOCKED: &str =
         "The keychain did not release the enrollment. Allow access and try again.";
@@ -56,10 +57,10 @@ mod mac {
             return Ok(());
         }
         if open() {
-            Err("Enable FaceSentinel in Accessibility, then return here and try again.")
+            Err("Enable IDAR in Accessibility, then return here and try again.")
         } else {
             Err(
-                "Open System Settings › Privacy & Security › Accessibility and enable FaceSentinel, then try again.",
+                "Open System Settings › Privacy & Security › Accessibility and enable IDAR, then try again.",
             )
         }
     }
@@ -134,7 +135,7 @@ mod win {
             Ok(())
         } else {
             Err(
-                "FaceSentinel cannot receive Windows lock notifications, so it cannot confirm a lock. Restart FaceSentinel, or choose dry run.",
+                "IDAR cannot receive Windows lock notifications, so it cannot confirm a lock. Restart IDAR, or choose dry run.",
             )
         }
     }

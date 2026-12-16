@@ -1,7 +1,7 @@
 //! Shield by hiding whole applications, as macOS's own Hide command does.
 //! Platform-independent so the rules are unit-tested on every host.
 //!
-//! - Only apps FaceSentinel hid are restored, and only if they are still
+//! - Only apps IDAR hid are restored, and only if they are still
 //!   hidden: an app the user showed again or quit is left alone.
 //! - While covered, any selected app that is visible after a short grace
 //!   period (hiding is asynchronous) is a failure. That includes an app

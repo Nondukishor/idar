@@ -140,7 +140,7 @@ def notices():
         "specVersion": "1.5",
         "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'facesentinel-' + version + '-' + TARGET)}",
         "version": 1,
-        "metadata": {"component": {"type": "application", "name": "FaceSentinel", "version": version}},
+        "metadata": {"component": {"type": "application", "name": "IDAR", "version": version}},
         "components": [
             {"type": "library", "name": c["name"], "version": c["version"], "purl": c["purl"],
              "licenses": [{"expression": c["license"].replace("/", " OR ")}] if c["license"] else []}
@@ -164,7 +164,7 @@ def notices():
                                   "licenses": [{"expression": "MIT"}],
                                   "hashes": [{"alg": "SHA-256", "content": sha(runtime)}]})
     (OUT / "sbom.cdx.json").write_text(json.dumps(bom, indent=1) + "\n")
-    missing, parts = [], ["FaceSentinel third-party notices", "=" * 32, ""]
+    missing, parts = [], ["IDAR third-party notices", "=" * 32, ""]
     for m in models:
         parts += [f"Model {m['id']} {m['version']} ({m['license']})", f"  {m['sourceUrl']}", ""]
     if TARGET in MACS:

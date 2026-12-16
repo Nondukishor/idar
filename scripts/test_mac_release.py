@@ -32,7 +32,7 @@ class MacReleaseTests(unittest.TestCase):
     def test_changed_bundle_cannot_reach_inference(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(mac_package, "run") as run:
             root = Path(folder)
-            app = root / "FaceSentinel.app"
+            app = root / "IDAR.app"
             model = app / "Contents/Resources/models/libonnxruntime.dylib"
             model.parent.mkdir(parents=True)
             config = json.loads((release.ROOT / "src-tauri/tauri.conf.json").read_text())

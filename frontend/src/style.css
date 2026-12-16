@@ -74,6 +74,13 @@ aside {
 	letter-spacing: -0.7px;
 	font-size: 19px;
 }
+.brand-subtitle {
+	display: block;
+	font-size: 12px;
+	font-weight: 500;
+	letter-spacing: normal;
+	white-space: nowrap;
+}
 .glyph {
 	width: 36px;
 	height: 36px;

@@ -1,4 +1,4 @@
-# FaceSentinel — Implementation Plan
+# IDAR (Desk Auth Risk) — Implementation Plan
 
 **macOS first · 0.1.0 development build · Production release blocked**
 
@@ -133,7 +133,7 @@ Detect additional faces in webcam field of view; call this potential bystander d
 
 On macOS, use the consented app list and the hide and restore rules in [ADR 0015](docs/adr/0015-macos-shield.md). Explain whole-app hiding and capture limitations before consent.
 
-Deferred Windows MVP: enumerate supported top-level windows and match configured executable identity; prototype minimizing or opaque covering with explicit user consent. Do not inject into other processes. Track only windows changed by FaceSentinel; avoid restoring windows the user closed or manually changed. Handle multiple monitors, DPI, virtual desktops, full-screen apps, window recreation and elevated windows. If coverage cannot be guaranteed, fall back to native lock under strict policy. Overlays/minimization are best-effort visual privacy, not access control, and may not protect screenshots, screen sharing, thumbnails or remote sessions. Test these limitations; do not claim otherwise.
+Deferred Windows MVP: enumerate supported top-level windows and match configured executable identity; prototype minimizing or opaque covering with explicit user consent. Do not inject into other processes. Track only windows changed by IDAR; avoid restoring windows the user closed or manually changed. Handle multiple monitors, DPI, virtual desktops, full-screen apps, window recreation and elevated windows. If coverage cannot be guaranteed, fall back to native lock under strict policy. Overlays/minimization are best-effort visual privacy, not access control, and may not protect screenshots, screen sharing, thumbnails or remote sessions. Test these limitations; do not claim otherwise.
 
 Meeting mode: OS-authenticated opt-in, visible tray status, bounded expiration; may suppress bystander shielding but not owner-absence locking unless separately authorized and clearly disclosed.
 
@@ -273,7 +273,7 @@ Run these commands from the repository root on an Apple Silicon Mac with the Rus
 ```sh
 npm --prefix frontend ci
 pnpm run tauri build -- --bundles dmg
-hdiutil verify target/release/bundle/dmg/FaceSentinel_0.1.0_aarch64.dmg
+hdiutil verify target/release/bundle/dmg/IDAR_0.1.0_aarch64.dmg
 ```
 
 The first command installs the CLI pinned in the frontend lockfile. Repeat it when dependencies change. The root script forwards the bundle selection to Tauri. The macOS configuration keeps DMG packaging separate from the Windows NSIS release.

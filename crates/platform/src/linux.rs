@@ -231,7 +231,7 @@ fn describe(operation: Operation) -> String {
         ),
         Operation::ClearActivity => "Clear the activity history".into(),
         Operation::ChangeRetention => "Change activity retention".into(),
-        Operation::ChangeStartup => "Change whether FaceSentinel opens at login".into(),
+        Operation::ChangeStartup => "Change whether IDAR opens at login".into(),
         Operation::TestVerification => "Test verification for setup".into(),
         Operation::Pause(d) => match d.as_secs().div_ceil(60) {
             1 => "Pause protection for 1 minute".into(),

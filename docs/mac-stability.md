@@ -44,7 +44,7 @@ Mark unobserved cases pending. Stop on any unexplained loss of protection.
 
 ## Measurements
 
-With FaceSentinel already running, get its PID from Activity Monitor.
+With IDAR already running, get its PID from Activity Monitor.
 Run separately during tray-only and dashboard use, on battery and AC.
 
 ```sh

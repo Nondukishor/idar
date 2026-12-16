@@ -37,7 +37,7 @@ impl Future for Reply {
     }
 }
 
-/// Completes the shown sentence "FaceSentinel is trying to …".
+/// Completes the shown sentence "IDAR is trying to …".
 fn reason(operation: Operation) -> String {
     match operation {
         Operation::MigrateEnrollment => {

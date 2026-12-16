@@ -20,7 +20,7 @@ pub fn verify_runtime(path: &std::path::Path) -> Reply<()> {
     if let Some(expected) = option_env!("FS_RUNTIME_DIGEST") {
         let bytes = std::fs::read(path).map_err(|_| "The bundled ONNX Runtime is missing.")?;
         if crate::calibration::digest(&bytes) != expected {
-            return Err("ONNX Runtime does not match this build. Reinstall FaceSentinel.");
+            return Err("ONNX Runtime does not match this build. Reinstall IDAR.");
         }
     } else if !cfg!(debug_assertions) {
         return Err("This Mac build has no pinned runtime. Rebuild with the root Tauri script.");

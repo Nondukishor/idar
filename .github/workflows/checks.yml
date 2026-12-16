@@ -35,7 +35,7 @@ jobs:
           python3 -IB -m unittest discover -s scripts -p 'test_mac*.py'
           npm --prefix frontend audit
           node scripts/tauri.mjs build --bundles dmg
-          python3 -IB scripts/mac_package.py inspect target/release/bundle/dmg/FaceSentinel_*.dmg
+          python3 -IB scripts/mac_package.py inspect target/release/bundle/dmg/IDAR_*.dmg
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
