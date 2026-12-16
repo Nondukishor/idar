@@ -919,6 +919,13 @@ export function App() {
 													? "Recorded"
 													: "Not granted",
 												"Camera stream": status.cameraActive ? "Active" : "Off",
+												...(mac
+													? {
+															"Accessibility for locking": status.lockAccess
+																? "Allowed"
+																: "Not granted to this app",
+														}
+													: {}),
 												...(mac && status.recognitionProfile
 													? {
 															"Recognition profile": status.recognitionProfile,

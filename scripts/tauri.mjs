@@ -43,6 +43,7 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
   const resources = Object.fromEntries(
     readdirSync(`${root}/target/bundle-models`).map((f) => [`../target/bundle-models/${f}`, `models/${f}`]),
   );
+  const bundle = { resources };
   if (platform.startsWith("macos-")) {
     const triple = platform === "macos-arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
     const staged = process.env.FS_MAC_STAGED_MODELS;
@@ -58,6 +59,15 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
         "--sign", identity, staged + "/libonnxruntime.dylib"], { stdio: "inherit" });
       if (signed.status !== 0) process.exit(signed.status ?? 1);
     }
+    // Seal the entire local bundle so macOS sees the Info.plist identifier
+    // when matching Accessibility grants, even without a Developer ID.
+    if (process.platform === "darwin" && process.env.FS_MAC_DISTRIBUTION !== "1" &&
+        !process.env.APPLE_SIGNING_IDENTITY) {
+      process.env.APPLE_SIGNING_IDENTITY = "-";
+      // Local ad-hoc apps have no Team ID to match the pinned Microsoft
+      // runtime. Keep the local loader policy, leaving distribution hardened.
+      bundle.macOS = { hardenedRuntime: false };
+    }
     const inventory = spawnSync(python, ["-I", "scripts/release.py", "notices", "--target", triple],
       { cwd: root, stdio: "inherit", env: { ...process.env, FS_MODEL_DIR: staged } });
     if (inventory.status !== 0) process.exit(inventory.status ?? 1);
@@ -65,7 +75,7 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
       resources[`../target/release-notices/${triple}/${name}`] = `release/${name}`;
     }
   }
-  args.splice(1, 0, "--config", JSON.stringify({ bundle: { resources } }));
+  args.splice(1, 0, "--config", JSON.stringify({ bundle }));
 }
 
 const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit", cwd: root });

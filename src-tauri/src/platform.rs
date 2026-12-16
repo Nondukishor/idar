@@ -32,12 +32,14 @@ mod mac {
     }
     /// Locking posts a keyboard shortcut, which needs Accessibility access.
     pub fn lock_access() -> Result<(), &'static str> {
-        if macos_session::can_lock() {
+        if macos_session::can_lock()
+            || macos_session::request_lock_access()
+            || macos_session::can_lock()
+        {
             return Ok(());
         }
-        macos_session::request_lock_access();
         Err(
-            "FaceSentinel needs permission to lock your Mac. Allow it in System Settings › Privacy & Security › Accessibility, then turn on protection again. Or choose dry run.",
+            "macOS has not granted lock access to this copy of FaceSentinel. In System Settings › Privacy & Security › Accessibility, remove the old entry and add FaceSentinel from Applications. Quit and reopen FaceSentinel, then check Diagnostics before trying again.",
         )
     }
 }

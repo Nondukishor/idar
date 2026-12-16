@@ -90,6 +90,7 @@ export type Status = {
 	startupPending?: boolean;
 	recognitionProfile?: string;
 	distribution?: boolean;
+	lockAccess?: boolean;
 	cameraActive: boolean;
 	armed: boolean;
 	monitor?: Monitor | null;

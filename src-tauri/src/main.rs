@@ -94,6 +94,8 @@ struct Status {
     recognition_profile: &'static str,
     #[cfg(target_os = "macos")]
     distribution: bool,
+    #[cfg(target_os = "macos")]
+    lock_access: bool,
     camera_active: bool,
     armed: bool,
     /// Live policy view while protection is on.
@@ -133,6 +135,8 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         recognition_profile: &mac::profile().revision,
         #[cfg(target_os = "macos")]
         distribution: mac::DISTRIBUTION,
+        #[cfg(target_os = "macos")]
+        lock_access: fs_platform::macos_session::can_lock(),
         #[cfg(target_os = "macos")]
         camera_active: fs_camera::native::camera_active(),
         #[cfg(not(target_os = "macos"))]
@@ -371,13 +375,8 @@ fn request_lock(app: &AppHandle) -> Reply<()> {
 }
 #[cfg(target_os = "macos")]
 fn request_lock(app: &AppHandle) -> Reply<()> {
-    use fs_platform::{MacLocker, ScreenLocker, macos_session};
-    if !macos_session::can_lock() {
-        macos_session::request_lock_access();
-        return Err(
-            "FaceSentinel needs permission to lock your Mac. Allow it in System Settings › Privacy & Security › Accessibility. Or press Control-Command-Q.",
-        );
-    }
+    use fs_platform::{MacLocker, ScreenLocker};
+    platform::lock_access()?;
     let result = MacLocker.request_lock();
     let code = if result.is_ok() {
         Code::LockSubmitted

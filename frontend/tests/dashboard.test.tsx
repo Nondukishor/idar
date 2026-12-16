@@ -357,6 +357,18 @@ const mac = {
 	startup: null,
 	local: { ...base.local, consent: true },
 };
+it("rechecks Mac lock permission on focus without arming", async () => {
+	ipc.mockResolvedValue({ ...mac, lockAccess: false });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Diagnostics"));
+	expect(screen.getByText("Not granted to this app")).toBeTruthy();
+	ipc.mockResolvedValue({ ...mac, lockAccess: true });
+	fireEvent.focus(window);
+	await screen.findByText("Allowed");
+	expect(ipc.mock.calls.some(([cmd]) => cmd === "arm")).toBe(false);
+});
+
 const live = (state: string, reason: string | null = null, dryRun = true) => ({
 	...mac,
 	armed: true,

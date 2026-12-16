@@ -583,3 +583,13 @@ values. Frontend tests, lint, type check and DMG verification passed.
   removal with verified login item and data deletion on a clean Mac.
   Follow [the distribution checklist](docs/mac-distribution.md). Local
   copy tests cannot establish these results.
+
+## Mac Accessibility follow-up
+
+The installed linker-signed copy failed strict bundle verification.
+Local packaging now signs the full bundle ad hoc using the application
+identifier. The local build retains its previous non-hardened loader
+policy because a hardened ad-hoc probe could not load the pinned runtime.
+Developer ID signing remains separate. Manual and automatic locking
+recheck permission after the prompt. Diagnostics reports the native
+post-event check and refreshes on focus. No real lock was requested.
