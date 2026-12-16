@@ -306,7 +306,7 @@ export function App() {
 				<div className="brand">
 					<img src="/facesentinel.svg" width="44" height="44" alt="" />
 					<span>
-						IDAR<small className="brand-subtitle">Desk Auth Risk</small>
+						IDAR<small className="brand-subtitle">Is Desk Auth Risk</small>
 					</span>
 				</div>
 				<nav aria-label="Main">

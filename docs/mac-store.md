@@ -68,7 +68,7 @@ the following steps.
 
 ## Listing draft for verified features
 
-**IDAR** · Desk Auth Risk
+**IDAR** · Is Desk Auth Risk
 
 IDAR checks whether you’re at your Mac using its camera. Choose
 Strict for continuous checks or Balanced to pause the camera for five

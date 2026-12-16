@@ -621,7 +621,7 @@ See docs/mac-store.md for outstanding credentials, evidence and review.
 
 ## 2026-12-16 · IDAR rename
 
-Renamed the app to IDAR (Desk Auth Risk). Retained dev.facesentinel.desktop,
+Renamed the app to IDAR (Is Desk Auth Risk). Retained dev.facesentinel.desktop,
 the existing storage keys and evaluation directory. The offline pages reference
 https://idar.isauthrisk.com/privacy.html and https://idar.isauthrisk.com/support.html.
 DNS did not resolve during preparation. Hosting and public verification remain open.

@@ -1,4 +1,4 @@
-# IDAR (Desk Auth Risk) — Implementation Plan
+# IDAR (Is Desk Auth Risk) — Implementation Plan
 
 **macOS first · 0.1.0 development build · Production release blocked**
 
