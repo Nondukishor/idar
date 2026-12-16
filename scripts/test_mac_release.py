@@ -12,6 +12,16 @@ import release
 
 
 class MacReleaseTests(unittest.TestCase):
+    def test_selectors_fallback_requires_matching_license(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(release, "TARGET", "aarch64-apple-darwin"):
+            crate = dict(name="selectors", version="0.41.0", ecosystem="cargo",
+                         license="MPL-2.0", license_file=None, dir=Path(folder))
+            self.assertEqual(release.license_texts(crate), [
+                ("MPL-2.0.txt", (release.LEGAL / "MPL-2.0.txt").read_text().strip())
+            ])
+            crate["license"] = "MIT"
+            self.assertEqual(release.license_texts(crate), [])
+
     def test_license_expressions(self):
         self.assertTrue(release.license_ok("Apache-2.0 WITH LLVM-exception OR MIT"))
         self.assertFalse(release.license_ok("MIT OR Unknown"))

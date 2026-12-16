@@ -105,7 +105,7 @@ def license_texts(c):
         name = c["name"]
         if (name, c["version"]) == ("alloc-stdlib", "0.3.0"):
             files = [LEGAL / "alloc-stdlib.txt"]
-        elif (name, c["version"]) == ("selectors", "0.38.0"):
+        elif name == "selectors" and c["license"] == "MPL-2.0":
             files = [LEGAL / "MPL-2.0.txt"]
         elif name in ("objc2", "block2", "dispatch2") or name.startswith("objc2-"):
             files = [LEGAL / "objc2-upstream.md", LEGAL / "objc2-MIT.txt"]
