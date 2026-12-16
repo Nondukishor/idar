@@ -60,6 +60,13 @@ the following steps.
 - Review [App Privacy answers](https://developer.apple.com/app-store/app-privacy-details/)
   and PrivacyInfo.xcprivacy against the final binary and every dependency.
   The draft assumes on-device processing, no tracking and no collection.
+  It declares the file timestamp API category with reason C617.1, because
+  Rust `std::fs` reads the size of files in the app container through
+  `stat` and `fstat`. Re-run `nm -u` on the app binary and every nested
+  library after dependency changes and declare any new required-reason
+  API. Info.plist sets `ITSAppUsesNonExemptEncryption` to false: the Mac
+  build relies only on the Keychain and SHA-256 hashing. Revisit this if
+  the app ever adds its own encryption or network transport.
   Reassess support submissions, website logging and any data leaving the
   Mac. Review biometric disclosures for each territory.
 - Provide real screenshots without personal data, age rating, availability,
