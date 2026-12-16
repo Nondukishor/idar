@@ -1,12 +1,19 @@
 # Release checklist
 
+For the current macOS release use the [distribution checks](mac-distribution.md)
+and [Milestone D](../plan.md#d-qualify-the-distribution-build). Local Mac
+preflight uses the native architecture. The historical checklist below
+covers the deferred Windows release.
+
+## Deferred Windows checklist
+
 Do not publish a release, or describe one as protective, until every item
 is checked. `python3 -I scripts/release.py preflight` automates the items
 marked (auto). It exits non-zero while any of them are open.
 
 ## Product gates
 
-- [ ] Live capture, inference, cadence, watchdog and policy are connected
+- [x] Live capture, inference, cadence, watchdog and policy are connected
       in the shell. The watchdog fallback calls the native locker directly.
 - [ ] Phase 1 to 6 hardware gates pass on Windows: capture latency,
       lock and session notifications (console, RDP, sleep/resume,
@@ -27,12 +34,12 @@ marked (auto). It exits non-zero while any of them are open.
 
 ## Legal and supply chain
 
-- [ ] (auto) A project LICENSE is chosen by the owner.
+- [x] A proprietary project LICENSE was chosen by the owner.
 - [ ] (auto) MiniFASNet checkpoint redistribution rights are confirmed.
       The manifest license no longer says pending.
 - [ ] (auto) Every shipped crate and npm package uses an allowed license.
 - [ ] (auto) Notices include license text for every shipped component.
-      Six crates currently need texts added by hand.
+      Regenerate Windows notices when Windows work resumes.
 - [ ] (auto) Model files to bundle match the manifest SHA-256 pins
       (`FS_MODEL_DIR`). The ONNX Runtime binary is pinned and hashed the same way.
 - [ ] `cargo deny check` and `npm audit` pass in the Dependency audit

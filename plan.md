@@ -246,15 +246,25 @@ Bundle verified ONNX assets and required runtime, include third-party notices an
 
 ### Release preflight
 
-On 2026-12-16, `python3 -I scripts/release.py preflight` returned nine findings by default. With `FS_MODEL_DIR` pointing at the mounted app’s `Contents/Resources/models`, all three model hashes matched the manifest and eight findings remained.
+The [macOS distribution procedure](docs/mac-distribution.md) covers the native
+preflight, installed resources, signing, notarization and clean-account tests.
+On 2026-12-16 the Apple Silicon DMG at `f8d6daa` passed checksum and synthetic
+inference checks. Mounted preflight correctly blocked it on checkpoint
+rights, missing reviewed calibration, development build metadata and
+missing Apple signing credentials. The application failed strict signature
+verification and Gatekeeper. The DMG had no stapled ticket.
 
-| Findings | Disposition |
+| Shared requirement | Status |
 | --- | --- |
-| 4 shared blockers | Missing project license, pending MiniFASNet checkpoint rights, six components missing notice text, and uncalibrated recognition and liveness thresholds. |
-| 3 Windows checks | Signing thumbprint, timestamp URL and Windows hardware tests are deferred. |
-| 1 stale check | The script unconditionally reports missing live monitoring. The desktop pipeline exists. Live shielding is wired on macOS. Hardware acceptance remains open. |
+| Project license | Proprietary, all rights reserved, per owner decision. |
+| Notices | Mac inventory includes license text for all 269 shipped crates and five npm packages plus model and runtime notices. |
+| MiniFASNet | Pinned source repository license included. Checkpoint redistribution remains under review. |
+| Calibration | Held-out reports and a reviewed profile remain outstanding. |
 
-The script does not evaluate macOS distribution readiness. Inspection of the mounted Apple Silicon app with `codesign -dv` showed an ad-hoc signature, no team identifier and no sealed resources. The package contained YuNet, SFace, MiniFASNet, ONNX Runtime and `liveness-bands.txt`. File presence and hash checks establish neither threshold quality nor redistribution rights.
+Mac preflight excludes Windows hardware and signing checks. The desktop
+pipeline and watchdog are wired and covered by synthetic tests. Native
+acceptance remains open. Preserve the permanent Mac identifier
+`dev.facesentinel.desktop` for upgrades.
 
 ### macOS packaging
 
@@ -268,7 +278,7 @@ hdiutil verify target/release/bundle/dmg/FaceSentinel_0.1.0_aarch64.dmg
 
 The first command installs the CLI pinned in the frontend lockfile. Repeat it when dependencies change. The root script forwards the bundle selection to Tauri. The macOS configuration keeps DMG packaging separate from the Windows NSIS release.
 
-The latest build succeeded with `CI=true pnpm run tauri build -- --bundles dmg` after macOS reported the temporary packaging volume was busy and it was ejected. The mounted app referenced `icon.icns`, which matched the repository asset byte for byte and included a 1024×1024 image.
+An earlier build succeeded with `CI=true pnpm run tauri build -- --bundles dmg` after macOS reported the temporary packaging volume was busy and it was ejected. The mounted app referenced `icon.icns`, which matched the repository asset byte for byte and included a 1024×1024 image.
 
 For each release candidate, rebuild from the intended revision and use the generated version and architecture in the verification path. Check the mounted contents, Developer ID signature, notarization and installation on a clean Mac. Verify runtime and model loading before testing enrollment and protection. The local checksum confirms disk image integrity only.
 
@@ -313,9 +323,12 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ### D. Qualify the distribution build
 
-- [ ] Add macOS-specific preflight checks, replace the stale monitoring assertion with verified evidence and separate deferred Windows checks. Run macOS CI, dependency and security audits, and the test suite against the release revision.
-- [ ] Resolve the four shared blockers in section 16. Include complete notices, SBOM, privacy and deletion instructions, hardware support and known limitations. Finalize the app identifier before testing upgrades and permissions.
-- [ ] Sign the app and nested runtime with Developer ID, notarize and staple the distribution artifact. Verify signatures, Gatekeeper acceptance and offline model loading on a clean Mac without development files.
-- [ ] Test clean install, update, rollback and uninstall, including login item removal and explicit data deletion. Record the release revision, artifact hash, hardware, OS versions, test results and remaining defects in `PROGRESS.md`.
+- [x] Add native preflight and separate Windows gates. Verify the integrated monitoring path in source and synthetic tests. Run local Mac CI steps, RustSec, license, source, duplicate dependency and npm audits. Record revision and evidence in [PROGRESS.md](PROGRESS.md).
+- [x] Keep `dev.facesentinel.desktop` and proprietary release terms. Bundle target-specific notices, CycloneDX SBOM, privacy, removal and hardware limitations.
+- [x] Implement nested runtime signing before digest pinning, package inspection and gated notarization tooling. Test synthetic inference on a mounted DMG and a detached temporary copy.
+- [ ] Run hosted macOS CI on the approved revision. No remote is configured in this checkout.
+- [ ] Resolve MiniFASNet checkpoint redistribution and complete the Milestone B reviewed calibration. Complete the Milestone C hardware matrix.
+- [ ] Use Developer ID to sign and notarize the distribution package, staple and verify it. Confirm Gatekeeper and offline startup on a clean Mac without development files.
+- [ ] Test signed clean install, upgrade, rollback and uninstall with login item and data deletion. Record the final signed hash, versions, hardware, results and defects using the [release protocol](docs/mac-distribution.md).
 
 **Exit criterion.** Resume other platforms only when macOS features work end to end and the above checks have recorded passing evidence. Keep camera access, real locks and app hiding opt-in. Use synthetic fixtures in CI.

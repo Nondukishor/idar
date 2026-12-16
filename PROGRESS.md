@@ -542,3 +542,44 @@ checking and the Apple Silicon DMG build and checksum passed.
 
 Removed the dashboard mode and liveness banner. Diagnostics retains both
 values. Frontend tests, lint, type check and DMG verification passed.
+
+## 2026-12-16 — Milestone D macOS qualification, distribution blocked
+
+- Tested revision `f8d6daaa2852eda0cb87a22405251b4801219ec6`,
+  FaceSentinel 0.1.0, Apple M4 Pro arm64, macOS 27.2.1 (26B131).
+  The owner selected proprietary terms and retained `dev.facesentinel.desktop`.
+- Local artifact `target/release/bundle/dmg/FaceSentinel_0.1.0_aarch64.dmg`
+  SHA-256 `251271f322b5907ad64dc2a75f603d925025f1923ec94ad856f51f1795f616a5`.
+  This is the local test image only. No distribution artifact was issued.
+- Ran npm clean install, lint, 3 manifest and 30 UI tests, type checking,
+  Vite, Rust formatting, Clippy with warnings denied, all-feature workspace
+  tests (105 passed, 4 ignored), debug shell build, 9 Python tests including
+  paired synthetic inference, and the release DMG build. All passed.
+  The ignored tests require optional reference fixtures or an interactive
+  process list. No Git remote is configured, so hosted CI remains pending.
+- Local cargo-deny 0.22.3 passed advisories, licenses, bans and sources
+  with 25 duplicate dependency warnings and 2 unused license allowances.
+  npm audit reported zero vulnerabilities. npm ci warned about fsevents
+  install-script approval. No dependency exceptions were added.
+- Verified the live monitoring integration in src-tauri/src/monitor.rs
+  and the synthetic pipeline and watchdog tests. No real session was armed.
+- Mac SBOM covers 269 crates, five npm packages, three models and
+  ONNX Runtime 1.23.2. All package notices have text. The packaged release
+  files include privacy, deletion, hardware limitations and the license.
+  MiniFASNet repository attribution does not resolve checkpoint approval.
+- hdiutil checksum passed. Compared the read-only image with staged files,
+  ran all three models on synthetic pixels via Cargo offline, copied the
+  app into a temporary Applications directory, ejected the image, repeated
+  inference and removed the temporary copy. The installed app was untouched.
+- Mounted preflight exited 1 with four findings. Checkpoint rights and
+  reviewed calibration remain open. Build metadata identified a development
+  build. No Apple team or valid signing identity was present. The app had
+  an ad-hoc linker signature without sealed resources. Strict codesign and
+  Gatekeeper each exited 1. Stapler validation exited 65 with no ticket.
+  No submission was made to Apple. Signing and notarization automation
+  remains untested with credentials.
+- Next evidence required at the actual distribution revision includes
+  signed migration, clean offline startup, install, update, rollback and
+  removal with verified login item and data deletion on a clean Mac.
+  Follow [the distribution checklist](docs/mac-distribution.md). Local
+  copy tests cannot establish these results.

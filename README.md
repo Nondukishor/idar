@@ -26,7 +26,8 @@ pnpm run tauri build -- --bundles dmg
 
 The root script uses the Tauri CLI pinned in the frontend lockfile. Find the
 disk image in `target/release/bundle/dmg/`. Distribution signing and
-notarization require separate configuration.
+notarization require separate configuration. See the [Mac release checks](docs/mac-distribution.md)
+and [privacy, hardware limitations and removal guide](docs/mac-privacy.md).
 
 For a debug executable without launching the UI, run
 `npm --prefix frontend run desktop -- build --debug --no-bundle`.

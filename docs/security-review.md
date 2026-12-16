@@ -21,7 +21,18 @@ agent. It does not replace an independent review before release.
    signing through a script that fails without a certificate, and CI
    rechecks the signatures.
 
-## Open findings
+## Mac follow-up on 2026-12-16
+
+At `f8d6daa`, `src-tauri/src/monitor.rs` starts the policy worker and
+supervisor, passes camera frames to the inference pipeline and calls the
+native locker on watchdog fallback outside dry run. Pipeline, stalled
+capture and watchdog panic/hang tests passed. This supersedes the missing
+integration finding for Mac. It leaves real lock confirmation open.
+The project now has proprietary terms. The MiniFASNet checkpoint remains
+under review. Local cargo-deny and npm audits passed. See [the release
+record](../PROGRESS.md) for the unsigned package findings.
+
+## Findings at the time of Phase 7
 
 | # | Severity | Finding | Required action |
 |---|---|---|---|
