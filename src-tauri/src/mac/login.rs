@@ -38,6 +38,9 @@ impl Login for System<'_> {
         }
     }
     fn legacy(&self) -> Reply<bool> {
+        if STORE_BUILD {
+            return Ok(false);
+        }
         self.0.autolaunch().is_enabled().map_err(|_| LEGACY)
     }
     fn register(&self) -> Reply<()> {
@@ -54,6 +57,9 @@ impl Login for System<'_> {
             .map_err(|_| "macOS could not remove the login item.")
     }
     fn remove_legacy(&self) -> Reply<()> {
+        if STORE_BUILD {
+            return Err(UNAVAILABLE);
+        }
         self.0.autolaunch().disable().map_err(|_| LEGACY)
     }
 }

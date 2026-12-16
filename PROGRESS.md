@@ -608,3 +608,13 @@ a five-second worker and watchdog test. The 32 dashboard tests, three
 manifest tests, Clippy, lint and type checks passed. Physical camera
 restart cost, battery impact and a fresh-user permission flow still
 need device acceptance. No real camera, lock or permission was changed.
+
+## 2026-12-16 · Mac App Store preparation
+
+Added a sandboxed Store packaging path and local privacy and support pages.
+The unsigned installer passed payload extraction, signature and entitlement
+checks and synthetic three-model inference. Rust formatting and Clippy passed,
+110 Rust tests passed and four were ignored. All 33 dashboard, three manifest
+and 12 Mac Python tests passed. Frontend lint and production build passed.
+No install, live monitoring, signed Store test or upload was performed.
+See docs/mac-store.md for outstanding credentials, evidence and review.

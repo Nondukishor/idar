@@ -696,3 +696,15 @@ it("explains camera breaks and shows the next Balanced check", async () => {
 	expect(screen.getByText(/Continuous camera checks/)).toBeTruthy();
 	expect(screen.getByText(/5 seconds plus camera startup time/)).toBeTruthy();
 });
+
+it("offers the local privacy policy before Mac camera consent", async () => {
+	ipc.mockResolvedValue({ ...base, windows: false, platform: "macos" });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Setup"));
+	expect(
+		(await screen.findByRole("link", { name: "Privacy policy" })).getAttribute(
+			"href",
+		),
+	).toBe("./privacy.html");
+});

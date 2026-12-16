@@ -586,6 +586,7 @@ export function App() {
 														? "Consent allows camera use for enrollment and monitoring. Choose a camera in Settings if you have more than one."
 														: "This build only records your choice. It cannot open the camera for enrollment or turn on monitoring."}
 												</p>
+												{mac && <a href="./privacy.html">Privacy policy</a>}
 												{local.consent ? (
 													<button
 														type="button"
@@ -727,6 +728,12 @@ export function App() {
 								<>
 									{mac && (
 										<CameraChoice status={status} busy={busy} run={run} />
+									)}
+									{mac && (
+										<section className="card">
+											<a href="./privacy.html">Privacy policy</a> ·{" "}
+											<a href="./support.html">Mac support</a>
+										</section>
 									)}
 									<section className="card">
 										<h2>Absence profile</h2>

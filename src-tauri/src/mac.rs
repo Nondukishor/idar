@@ -3,6 +3,7 @@ pub mod login;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub const STORE_BUILD: bool = env!("FS_MAC_STORE").as_bytes()[0] == b'1';
 pub const DISTRIBUTION: bool = env!("FS_DISTRIBUTION").as_bytes()[0] == b'1';
 pub fn profile() -> &'static crate::calibration::Profile {
     static PROFILE: std::sync::OnceLock<crate::calibration::Profile> = std::sync::OnceLock::new();

@@ -36,11 +36,7 @@ mod mac {
             interactive,
             macos_session::can_lock,
             macos_session::request_lock_access,
-            || {
-                std::process::Command::new("/usr/bin/open")
-                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                .status().is_ok_and(|status| status.success())
-            },
+            macos_session::open_accessibility,
         )
     }
 

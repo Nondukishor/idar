@@ -223,7 +223,7 @@ Milestone B passed 98 Rust tests with four ignored, frontend lint and typecheck,
   - [x] Remembered protection across relaunch and launch at login (ADR 0012); restore failures are visible.
   - [ ] Owner-run session on real hardware: Accessibility prompt, lock confirmation, unlock and re-verification, sleep/wake, relaunch restore, login item, false-lock rate, absence-to-confirmed-lock latency.
   - [ ] macOS liveness and quality-threshold calibration.
-  - [ ] macOS release: Developer ID signing, notarization and signed runtime and migration validation. The build script already pins the ONNX Runtime archive.
+  - [ ] Optional direct macOS release: Developer ID signing, notarization and signed runtime and migration validation. The build script already pins the ONNX Runtime archive.
   - [x] Rebuilt the local Apple Silicon DMG with the new icon and verified its checksum with `hdiutil verify`. The mounted image contained `FaceSentinel.app` and an `Applications` link. See [macOS packaging](#macos-packaging).
   - [x] Replaced the placeholder with a 1024×1024 SVG, desktop icons and a monochrome macOS menu bar icon. Verified the packaged ICNS against the source asset.
   - [x] Applied the new shield and visor design to the dashboard and browser favicon. The [editable SVG](frontend/public/facesentinel.svg) is the source for the desktop icon set.
@@ -280,7 +280,7 @@ The first command installs the CLI pinned in the frontend lockfile. Repeat it wh
 
 An earlier build succeeded with `CI=true pnpm run tauri build -- --bundles dmg` after macOS reported the temporary packaging volume was busy and it was ejected. The mounted app referenced `icon.icns`, which matched the repository asset byte for byte and included a 1024×1024 image.
 
-For each release candidate, rebuild from the intended revision and use the generated version and architecture in the verification path. Check the mounted contents, Developer ID signature, notarization and installation on a clean Mac. Verify runtime and model loading before testing enrollment and protection. The local checksum confirms disk image integrity only.
+For each direct DMG candidate, rebuild from the intended revision and use the generated version and architecture in the verification path. Check the mounted contents, Developer ID signature, notarization and installation on a clean Mac. Verify runtime and model loading before testing enrollment and protection. The local checksum confirms disk image integrity only.
 
 ## 17. macOS production checklist
 
@@ -323,12 +323,18 @@ For each release candidate, rebuild from the intended revision and use the gener
 
 ### D. Qualify the distribution build
 
+The [Mac App Store](docs/mac-store.md) is the selected release channel.
+
+- [x] Add sandboxed packaging, profile checks, local support and privacy pages, and inspect the unsigned installer payload.
+- [ ] Obtain Store identities and matching profile, review privacy declarations and publish the pages with verified contact details.
+- [ ] Validate signed sandbox behavior for lock, hiding, login, camera and Keychain upgrades. Resolve public API issues before TestFlight and App Review.
+
 - [x] Add native preflight and separate Windows gates. Verify the integrated monitoring path in source and synthetic tests. Run local Mac CI steps, RustSec, license, source, duplicate dependency and npm audits. Record revision and evidence in [PROGRESS.md](PROGRESS.md).
 - [x] Keep `dev.facesentinel.desktop` and proprietary release terms. Bundle target-specific notices, CycloneDX SBOM, privacy, removal and hardware limitations.
 - [x] Implement nested runtime signing before digest pinning, package inspection and gated notarization tooling. Test synthetic inference on a mounted DMG and a detached temporary copy.
 - [ ] Run hosted macOS CI on the approved revision. No remote is configured in this checkout.
 - [ ] Resolve MiniFASNet checkpoint redistribution and complete the Milestone B reviewed calibration. Complete the Milestone C hardware matrix.
-- [ ] Use Developer ID to sign and notarize the distribution package, staple and verify it. Confirm Gatekeeper and offline startup on a clean Mac without development files.
+- [ ] Optional direct distribution only. Use Developer ID to sign and notarize the distribution package, staple and verify it. Confirm Gatekeeper and offline startup on a clean Mac without development files.
 - [ ] Test signed clean install, upgrade, rollback and uninstall with login item and data deletion. Record the final signed hash, versions, hardware, results and defects using the [release protocol](docs/mac-distribution.md).
 
 **Exit criterion.** Resume other platforms only when macOS features work end to end and the above checks have recorded passing evidence. Keep camera access, real locks and app hiding opt-in. Use synthetic fixtures in CI.

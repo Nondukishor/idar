@@ -20,6 +20,14 @@ use std::{ptr::NonNull, sync::Arc};
 /// kVK_ANSI_Q
 const KEY_Q: u16 = 12;
 
+/// Open the system pane using AppKit without launching a shell helper.
+pub fn open_accessibility() -> bool {
+    objc2_foundation::NSURL::URLWithString(&NSString::from_str(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    ))
+    .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+}
+
 /// True when this process may post keyboard events.
 pub fn can_lock() -> bool {
     CGPreflightPostEventAccess()

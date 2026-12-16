@@ -47,9 +47,18 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
   if (platform.startsWith("macos-")) {
     const triple = platform === "macos-arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
     const staged = process.env.FS_MAC_STAGED_MODELS;
+    const store = process.env.FS_MAC_STORE === "1";
+    if (store) {
+      if (!args.includes("--no-sign") || own[own.indexOf("--bundles") + 1] !== "app") {
+        throw new Error("Build the Store package with scripts/mac_store.py.");
+      }
+      bundle.category = "Utility";
+      bundle.macOS = { minimumSystemVersion: "13.0", bundleVersion: process.env.FS_STORE_BUILD_NUMBER ?? "1" };
+      resources["PrivacyInfo.xcprivacy"] = "PrivacyInfo.xcprivacy";
+    }
     if (process.env.FS_MAC_DISTRIBUTION === "1") {
       const identity = process.env.APPLE_SIGNING_IDENTITY;
-      if (!identity?.startsWith("Developer ID Application:") ||
+      if (!identity?.startsWith(store ? "Apple Distribution:" : "Developer ID Application:") ||
           !/^[A-Z0-9]{10}$/.test(process.env.APPLE_TEAM_ID ?? "") ||
           !identity.endsWith(`(${process.env.APPLE_TEAM_ID})`)) {
         throw new Error("Set APPLE_SIGNING_IDENTITY and its matching APPLE_TEAM_ID.");
@@ -61,7 +70,7 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
     }
     // Seal the entire local bundle so macOS sees the Info.plist identifier
     // when matching Accessibility grants, even without a Developer ID.
-    if (process.platform === "darwin" && process.env.FS_MAC_DISTRIBUTION !== "1" &&
+    if (!store && process.platform === "darwin" && process.env.FS_MAC_DISTRIBUTION !== "1" &&
         !process.env.APPLE_SIGNING_IDENTITY) {
       process.env.APPLE_SIGNING_IDENTITY = "-";
       // Local ad-hoc apps have no Team ID to match the pinned Microsoft

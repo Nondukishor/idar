@@ -2,6 +2,9 @@
   "name": "facesentinel",
   "private": true,
   "scripts": {
+    "store:check": "python3 -IB scripts/mac_store.py check",
+    "store:preview": "python3 -IB scripts/mac_store.py preview",
+    "store:package": "python3 -IB scripts/mac_store.py package",
     "tauri": "node scripts/tauri.mjs"
   }
 }

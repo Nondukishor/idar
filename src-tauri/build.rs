@@ -6,6 +6,7 @@ mod evidence;
 fn mac_profile() {
     use std::{env, fs, path::PathBuf};
     for name in [
+        "FS_MAC_STORE",
         "FS_MAC_DISTRIBUTION",
         "FS_MAC_PROFILE",
         "FS_MAC_EVALUATION",
@@ -13,6 +14,9 @@ fn mac_profile() {
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
+    let store = env::var("FS_MAC_STORE").unwrap_or_else(|_| "0".into());
+    assert!(matches!(store.as_str(), "0" | "1"));
+    println!("cargo:rustc-env=FS_MAC_STORE={store}");
     let distribution = match env::var("FS_MAC_DISTRIBUTION").as_deref() {
         Ok("1") => true,
         Ok("0") | Err(env::VarError::NotPresent) => false,

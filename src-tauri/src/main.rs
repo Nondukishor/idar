@@ -472,8 +472,14 @@ fn main() {
     // Keep the old LaunchAgent accessible for authenticated migration and removal.
     #[cfg(target_os = "macos")]
     let autostart = autostart.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(windows)]
     let builder = builder.plugin(autostart.build());
+    #[cfg(target_os = "macos")]
+    let builder = if mac::STORE_BUILD {
+        builder
+    } else {
+        builder.plugin(autostart.build())
+    };
     builder
         .invoke_handler(tauri::generate_handler![
             get_status,

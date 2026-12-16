@@ -36,7 +36,8 @@ shielding keep the camera running in Balanced mode.
    verify both the old and new enrollment stores before removing either app.
 3. Quit from the menu bar. Remove FaceSentinel from Applications. For
    complete local settings removal delete only your FaceSentinel folder
-   at ~/Library/Application Support/dev.facesentinel.desktop, including
+   at ~/Library/Application Support/dev.facesentinel.desktop (inside the
+   app container’s Data directory for sandboxed builds), including
    activity-export.json. Delete any other export copies and remove the
    app's Camera and Accessibility grants in Privacy & Security.
 4. Offline evaluation data, if collected separately, lives outside the app

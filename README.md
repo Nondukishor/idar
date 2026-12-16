@@ -1,5 +1,7 @@
 # FaceSentinel
 
+See [Mac App Store preparation](docs/mac-store.md) and run `pnpm run store:check` for missing release inputs.
+
 macOS development build with opt-in enrollment and monitoring. Real protection
 can hide selected apps and lock the Mac. **Dry run** uses live camera checks
 and simulates those actions. **Run simulation** uses synthetic observations.
