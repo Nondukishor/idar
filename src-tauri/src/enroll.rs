@@ -462,7 +462,7 @@ mod live {
                 [face] => guide::pose(&face.landmarks),
                 _ => None,
             };
-            guide.observe(pose, count, target);
+            guide.observe(pose, count, target, origin.elapsed());
             // About 15 previews per second. A closed window just drops them.
             if last_preview.is_none_or(|t| t.elapsed() >= Duration::from_millis(66))
                 && let Some(bytes) = preview_bytes(&frame, &faces)

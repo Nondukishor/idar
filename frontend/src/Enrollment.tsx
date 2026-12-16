@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
-	ArrowDown,
-	ArrowLeft,
-	ArrowRight,
-	ArrowUp,
-	Camera,
 	Check,
-	CircleCheck,
+	ChevronUp,
 	FolderOpen,
 	ScanFace,
 	Trash2,
+	X,
 } from "lucide-react";
 
 type Phase = "idle" | "capturing" | "ready" | "failed";
@@ -38,6 +35,7 @@ type Run = (action: () => Promise<string>) => Promise<void>;
 type Guide = {
 	step: Step;
 	armed: boolean;
+	resting?: boolean;
 	progress: number;
 	samples: number;
 	target: number;
@@ -61,62 +59,86 @@ function isGuide(data: unknown): data is Guide {
 	);
 }
 
-/** The direction cue over the preview, in mirrored screen space. */
+/** Where each step sits on the ring, as [start, share] of the whole scan. */
+const SPAN: Record<Step, [number, number]> = {
+	position: [0, 0],
+	center: [0, 0.1],
+	leftToRight: [0.1, 0.3],
+	rightToLeft: [0.4, 0.3],
+	bottomToTop: [0.7, 0.3],
+	finish: [1, 0],
+	done: [1, 0],
+};
+const TICKS = 72;
+
+/**
+ * What to do now, and which way the chevrons point, in mirrored screen
+ * space. `side` is where the chevrons sit; `flow` is the way they march.
+ */
 function cue(step: Step, armed: boolean) {
 	switch (step) {
 		case "leftToRight":
 			return armed
 				? {
-						Icon: ArrowRight,
 						text: "Slowly turn your head to the right",
-						move: "right",
+						side: "right",
+						flow: "right",
 					}
-				: {
-						Icon: ArrowLeft,
-						text: "Turn your head to the left",
-						move: "hold-left",
-					};
+				: { text: "Turn your head to the left", side: "left", flow: "left" };
 		case "rightToLeft":
 			return armed
 				? {
-						Icon: ArrowLeft,
 						text: "Slowly turn your head to the left",
-						move: "left",
+						side: "left",
+						flow: "left",
 					}
-				: {
-						Icon: ArrowRight,
-						text: "Turn your head to the right",
-						move: "hold-right",
-					};
+				: { text: "Turn your head to the right", side: "right", flow: "right" };
 		case "bottomToTop":
 			return armed
 				? {
-						Icon: ArrowUp,
 						text: "Slowly raise your head and look up",
-						move: "up",
+						side: "top",
+						flow: "up",
 					}
 				: {
-						Icon: ArrowDown,
 						text: "Lower your chin and look down",
-						move: "hold-down",
+						side: "bottom",
+						flow: "down",
 					};
 		case "center":
-			return {
-				Icon: null,
-				text: "Look straight at the camera and hold still",
-				move: "",
-			};
+			return { text: "Look straight ahead and hold still", side: "", flow: "" };
 		case "finish":
-			return {
-				Icon: null,
-				text: "Look straight at the camera. Almost done",
-				move: "",
-			};
+			return { text: "Look straight ahead. Almost done", side: "", flow: "" };
 		case "done":
-			return { Icon: null, text: "Scan complete", move: "" };
+			return { text: "Scan complete", side: "", flow: "" };
 		default:
-			return { Icon: null, text: "Center your face in the oval", move: "" };
+			return { text: "Fit your face inside the circle", side: "", flow: "" };
 	}
+}
+
+/** The tick ring around the lens; lit ticks show how much of the scan is done. */
+function Ring({ value }: { value: number }) {
+	const lit = Math.round(value * TICKS);
+	return (
+		<svg className="ring" viewBox="0 0 200 200" aria-hidden="true">
+			{Array.from({ length: TICKS }, (_, i) => {
+				const a = (i / TICKS) * Math.PI * 2 - Math.PI / 2;
+				const [c, s] = [Math.cos(a), Math.sin(a)];
+				return (
+					<line
+						// biome-ignore lint/suspicious/noArrayIndexKey: fixed ticks
+						key={i}
+						className={i < lit ? "lit" : undefined}
+						style={{ transitionDelay: `${(i % 6) * 18}ms` }}
+						x1={100 + c * 88}
+						y1={100 + s * 88}
+						x2={100 + c * 97}
+						y2={100 + s * 97}
+					/>
+				);
+			})}
+		</svg>
+	);
 }
 
 /**
@@ -151,11 +173,8 @@ function draw(canvas: HTMLCanvasElement | null, data: unknown) {
 	if (!canvas || !frame || !ctx) return;
 	if (canvas.width !== frame.w) canvas.width = frame.w;
 	if (canvas.height !== frame.h) canvas.height = frame.h;
+	// The lens and ring show when a face is found, so no boxes are drawn.
 	ctx.putImageData(new ImageData(frame.pixels, frame.w, frame.h), 0, 0);
-	// Green for exactly one face, amber when more than one is in view.
-	ctx.lineWidth = 3;
-	ctx.strokeStyle = frame.boxes.length === 1 ? "#2ee6a6" : "#ffb020";
-	for (const [x, y, bw, bh] of frame.boxes) ctx.strokeRect(x, y, bw, bh);
 }
 
 /**
@@ -266,6 +285,30 @@ export function Enrollment({
 				await load();
 			}
 		});
+	const success = enrolledNow && report?.enrolled === true;
+	const staged = capturing || ready || success;
+	const cancel = useRef(() => {});
+	cancel.current = () => {
+		if (success) {
+			setEnrolledNow(false);
+			done();
+		} else
+			void act("cancel_enrollment", "Enrollment canceled. Nothing was saved.");
+	};
+	// The scan fills the window: no page scroll behind it, Escape leaves.
+	useEffect(() => {
+		if (!staged) return;
+		const overflow = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+		const key = (e: KeyboardEvent) => {
+			if (e.key === "Escape") cancel.current();
+		};
+		window.addEventListener("keydown", key);
+		return () => {
+			document.body.style.overflow = overflow;
+			window.removeEventListener("keydown", key);
+		};
+	}, [staged]);
 
 	if (!report)
 		return (
@@ -316,150 +359,179 @@ export function Enrollment({
 				</div>
 			</>
 		);
-	if (report.phase === "capturing") {
-		const step = guide?.step ?? report.step ?? "position";
+	if (staged) {
+		const step: Step =
+			ready || success ? "done" : (guide?.step ?? report.step ?? "position");
 		const positioning = step === "position";
 		const faces = guide?.faces ?? 0;
-		const { Icon, text, move } = cue(step, guide?.armed ?? false);
+		const resting = guide?.resting ?? false;
+		const { text, side, flow } = cue(step, guide?.armed ?? false);
 		const current = SWEEPS.findIndex((s) => s.step === step);
-		const finished = step === "finish" || step === "done";
-		const samples = guide?.samples ?? report.samples;
-		const progress = positioning ? 0 : (guide?.progress ?? 0);
-		const detail =
-			report.hint && !report.hint.startsWith(text) ? report.hint : null;
+		const [from, share] = SPAN[step];
+		const value = from + share * (guide?.progress ?? 0);
+		const next = SWEEPS[current + 1]?.label;
+		const instruction = success
+			? "Face enrolled successfully"
+			: ready
+				? busy
+					? "Saving your face"
+					: "Scan complete"
+				: resting
+					? step === "center"
+						? "Good. Now follow the arrows"
+						: next
+							? `Done. Next: ${next.toLowerCase()}`
+							: "Done"
+					: text;
+		const detail = success
+			? `IDAR now recognizes you. Your face templates are stored in ${store} on this computer.`
+			: ready
+				? busy
+					? `Confirm with ${verifier} to store your face templates in ${store}.`
+					: `Save your face to finish. You will be asked for ${verifier}.`
+				: positioning
+					? faces === 1
+						? "Good light, face the camera, then press Start."
+						: faces > 1
+							? "Make sure only your face is in view."
+							: "Move into view of the camera."
+					: report.hint && report.hint !== `${text}.` && !resting
+						? report.hint
+						: "Move slowly and keep your face inside the circle.";
+		const state = success
+			? "success"
+			: ready
+				? "saving"
+				: faces === 1
+					? "found"
+					: guide
+						? "lost"
+						: "waiting";
 		return (
 			<>
-				<Camera />
-				<h2>{positioning ? "Position your face" : "Scanning your face"}</h2>
-				<p>
-					{positioning
-						? "Center your face in the oval in good light. When you are ready, press Start and follow the arrows. Nothing is saved while the camera is on."
-						: "Move your head slowly in the direction of the arrow. Keep your face inside the oval."}
-				</p>
-				<div className={`preview scan${move ? ` move-${move}` : ""}`}>
-					<canvas
-						ref={canvas}
-						width={320}
-						height={240}
-						role="img"
-						aria-label="Live camera preview"
-					/>
+				<ScanFace />
+				<h2>Scanning your face</h2>
+				{createPortal(
 					<div
-						className={`guide${faces === 1 ? " found" : ""}`}
-						aria-hidden="true"
-					/>
-					{Icon && (
-						<div className="cue" aria-hidden="true">
-							<Icon />
-						</div>
-					)}
-					<span className="live">Live</span>
-				</div>
-				<p className="instruction" aria-live="polite">
-					{text}
-				</p>
-				{detail && <p className="hint">{detail}</p>}
-				{!positioning && (
-					<>
-						<ol className="scan-steps" aria-label="Scan steps">
-							{SWEEPS.map((s, i) => {
-								const state =
-									finished || (current >= 0 && i < current)
-										? "done"
-										: i === current
-											? "active"
-											: "pending";
-								return (
-									<li key={s.step} className={state}>
-										<span className="dot">
-											{state === "done" ? <Check /> : i + 1}
-										</span>
-										{s.label}
-									</li>
-								);
-							})}
-						</ol>
-						<progress
-							max={1}
-							value={progress}
-							aria-label="Progress of this step"
-						/>
-					</>
-				)}
-				<p className="samples">
-					{samples} of {report.target} samples captured
-				</p>
-				<div className="actions">
-					{positioning && (
-						<button
-							type="button"
-							className="primary"
-							disabled={busy || (guide !== undefined && faces !== 1)}
-							onClick={scan}
-						>
-							<ScanFace />
-							Start
-						</button>
-					)}
-					<button
-						type="button"
-						onClick={() => act("cancel_enrollment", "Enrollment canceled.")}
+						className={`scan-stage ${state}${resting ? " resting" : ""}`}
+						role="dialog"
+						aria-modal="true"
+						aria-label="Face scan"
 					>
-						Cancel
-					</button>
-				</div>
+						<header>
+							{!success && (
+								<button
+									type="button"
+									className="soft"
+									onClick={() => cancel.current()}
+								>
+									<X />
+									Cancel
+								</button>
+							)}
+						</header>
+						<div className="lens-wrap">
+							<Ring value={success || ready ? 1 : value} />
+							<div className="lens">
+								{ready || success ? (
+									<div className="seal">
+										<Check className="tick" />
+									</div>
+								) : (
+									<canvas
+										ref={canvas}
+										width={320}
+										height={240}
+										role="img"
+										aria-label="Live camera preview"
+									/>
+								)}
+							</div>
+							{side && !resting && (
+								<div
+									className={`chevrons at-${side} flow-${flow}`}
+									aria-hidden="true"
+								>
+									<ChevronUp className="chev" />
+									<ChevronUp className="chev" />
+									<ChevronUp className="chev" />
+								</div>
+							)}
+						</div>
+						<footer>
+							<p key={instruction} className="instruction" aria-live="polite">
+								{instruction}
+							</p>
+							<p className="detail">{detail}</p>
+							{!positioning && !success && (
+								<ol className="scan-steps" aria-label="Scan steps">
+									{SWEEPS.map((s, i) => {
+										const done =
+											step === "finish" ||
+											step === "done" ||
+											(current >= 0 && i < current) ||
+											(i === current && resting);
+										return (
+											<li
+												key={s.step}
+												className={
+													done ? "done" : i === current ? "active" : undefined
+												}
+											>
+												<span className="dot">{done ? <Check /> : null}</span>
+												{s.label}
+											</li>
+										);
+									})}
+								</ol>
+							)}
+							<div className="stage-actions">
+								{positioning && (
+									<button
+										type="button"
+										className="go"
+										disabled={busy || (guide !== undefined && faces !== 1)}
+										onClick={scan}
+									>
+										Start
+									</button>
+								)}
+								{ready && !busy && (
+									<>
+										<button type="button" className="go" onClick={save}>
+											Verify and save
+										</button>
+										<button
+											type="button"
+											className="soft"
+											onClick={() =>
+												act(
+													"cancel_enrollment",
+													"Samples discarded. Nothing was saved.",
+												)
+											}
+										>
+											Discard
+										</button>
+									</>
+								)}
+								{success && (
+									<button
+										type="button"
+										className="go"
+										onClick={() => cancel.current()}
+									>
+										Done
+									</button>
+								)}
+							</div>
+						</footer>
+					</div>,
+					document.body,
+				)}
 			</>
 		);
 	}
-	if (report.phase === "ready")
-		return (
-			<>
-				<CircleCheck />
-				<h2>Scan complete. Save your face</h2>
-				<p>
-					Your face was scanned and the camera is off. Saving stores the face
-					templates in {store}, and it asks you to verify with {verifier} again.
-				</p>
-				{caveat}
-				<div className="actions">
-					<button
-						type="button"
-						className="primary"
-						disabled={busy}
-						onClick={save}
-					>
-						Verify and save
-					</button>
-					<button
-						type="button"
-						disabled={busy}
-						onClick={() =>
-							act("cancel_enrollment", "Samples discarded. Nothing was saved.")
-						}
-					>
-						Discard
-					</button>
-				</div>
-			</>
-		);
-	if (enrolledNow && report.enrolled)
-		return (
-			<>
-				<div className="success" aria-hidden="true">
-					<Check />
-				</div>
-				<h2>Face enrolled successfully</h2>
-				<p>
-					IDAR now recognizes your face. The templates are stored in {store} on
-					this computer, and the camera is off.
-				</p>
-				<div className="actions">
-					<button type="button" className="primary" onClick={done}>
-						Done
-					</button>
-				</div>
-			</>
-		);
 	return (
 		<>
 			<ScanFace />

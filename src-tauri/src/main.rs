@@ -94,6 +94,9 @@ struct Status {
     recognition_profile: &'static str,
     #[cfg(target_os = "macos")]
     distribution: bool,
+    /// Mac App Store build: updates come from the App Store.
+    #[cfg(target_os = "macos")]
+    store: bool,
     #[cfg(target_os = "macos")]
     lock_access: bool,
     #[cfg(target_os = "macos")]
@@ -137,6 +140,8 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         recognition_profile: &mac::profile().revision,
         #[cfg(target_os = "macos")]
         distribution: mac::DISTRIBUTION,
+        #[cfg(target_os = "macos")]
+        store: mac::STORE_BUILD,
         #[cfg(target_os = "macos")]
         lock_access: fs_platform::macos_session::can_lock(),
         #[cfg(target_os = "macos")]
@@ -413,6 +418,28 @@ fn reopen_after_accessibility(app: AppHandle) -> Reply<()> {
     }
 }
 
+/// Where to get a newer IDAR. IDAR never fetches anything itself: the owner's
+/// browser or the App Store opens this, so the app stays offline.
+const UPDATES_URL: &str = "https://idar.isauthrisk.com/support.html#updates";
+#[cfg(target_os = "macos")]
+const STORE_UPDATES_URL: &str = "macappstore://showUpdatesPage";
+
+#[tauri::command]
+fn open_updates(app: AppHandle) -> Reply<()> {
+    use tauri_plugin_opener::OpenerExt;
+    #[cfg(target_os = "macos")]
+    let url = if mac::STORE_BUILD {
+        STORE_UPDATES_URL
+    } else {
+        UPDATES_URL
+    };
+    #[cfg(not(target_os = "macos"))]
+    let url = UPDATES_URL;
+    app.opener().open_url(url, None::<&str>).map_err(
+        |_| "IDAR could not open the updates page. Visit idar.isauthrisk.com/support.html.",
+    )
+}
+
 #[tauri::command]
 fn lock_now(app: AppHandle) -> Reply<()> {
     request_lock(&app)
@@ -490,6 +517,9 @@ fn show(app: &AppHandle) {
 fn main() {
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    // Used from Rust only, to open the fixed updates address. The window has
+    // no opener permission, so the page cannot open arbitrary URLs.
+    let builder = builder.plugin(tauri_plugin_opener::init());
     #[cfg(any(windows, target_os = "macos"))]
     let autostart = tauri_plugin_autostart::Builder::new().arg(AUTOSTART);
     // Keep the old LaunchAgent accessible for authenticated migration and removal.
@@ -522,6 +552,7 @@ fn main() {
             test_verification,
             lock_now,
             reopen_after_accessibility,
+            open_updates,
             arm,
             disarm,
             resume_monitoring,
@@ -587,8 +618,8 @@ fn main() {
             #[cfg(not(target_os = "macos"))]
             let icon = tauri::include_image!("icons/32x32.png");
             TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .icon_as_template(cfg!(target_os = "macos"))
+                // A template image on macOS; a plain icon elsewhere.
+                .icon_templated(icon)
                 .tooltip("IDAR · Protection off")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {

@@ -30,6 +30,8 @@ import {
 	ShieldOff,
 	CircleAlert,
 	Menu,
+	Info,
+	ExternalLink,
 } from "lucide-react";
 import {
 	desktop,
@@ -42,7 +44,7 @@ import {
 	type Profile,
 	type Status,
 } from "./api";
-import { Emblem } from "./Emblem";
+import { Emblem, type Tone } from "./Emblem";
 import "./style.css";
 
 const pages = {
@@ -52,6 +54,7 @@ const pages = {
 	Activity: History,
 	Diagnostics: Activity,
 	Recovery: LifeBuoy,
+	About: Info,
 };
 type Page = keyof typeof pages;
 const links = Object.keys(pages) as Page[];
@@ -107,6 +110,28 @@ const ago = (ms: number | null | undefined) =>
 			: ms < 120_000
 				? `${Math.round(ms / 1000)} s ago`
 				: `${Math.round(ms / 60_000)} min ago`;
+
+/** Ring tone and status pill label; the headline names the exact state. */
+function toneOf(m: LiveMonitor | null): [Tone, string] {
+	switch (m?.state) {
+		case undefined:
+			return ["off", "Protection off"];
+		case "starting":
+			return ["watching", "Protection on"];
+		case "verified":
+			return ["watching", "Protection on"];
+		case "uncertain":
+		case "shielded":
+		case "lockRequested":
+			return ["checking", "Protection on"];
+		case "locked":
+			return ["rest", "Protection on"];
+		case "paused":
+			return ["rest", "Protection on"];
+		default:
+			return ["fault", "Needs attention"];
+	}
+}
 
 /** Headline and explanation for the live protection state. */
 function describe(m: LiveMonitor, os: string): { title: string; text: string } {
@@ -284,6 +309,13 @@ export function App() {
 			await execute("set_profile", { profile });
 			return "Absence profile saved.";
 		});
+	const checkUpdates = () =>
+		run(async () => {
+			await execute("open_updates", undefined);
+			return status?.store
+				? "Opened App Store updates."
+				: "Opened the IDAR updates page in your browser.";
+		});
 	const simulate = () =>
 		run(async () => {
 			const delay = await execute("simulate", undefined);
@@ -422,13 +454,13 @@ export function App() {
 						<>
 							{page === "Overview" && (
 								<>
-									<section className="hero">
-										<Emblem />
+									<section className={`hero tone-${toneOf(live)[0]}`}>
+										<Emblem tone={toneOf(live)[0]} />
 										<div className="heroText">
-											<div className="eyebrow">
+											<span className="pill">
 												<i />
-												Protection status
-											</div>
+												{toneOf(live)[1]}
+											</span>
 											<h2>
 												{live ? describe(live, os).title : "Protection is off"}
 											</h2>
@@ -1043,6 +1075,69 @@ export function App() {
 										Review setup
 										<ChevronRight />
 									</button>
+								</section>
+							)}
+							{page === "About" && (
+								<section className="card prose about">
+									<img src="/facesentinel.svg" width="56" height="56" alt="" />
+									<h2>IDAR</h2>
+									<p>
+										Is Desk Auth Risk locks your computer when you step away. It
+										recognizes you with the camera on this computer only.
+									</p>
+									<dl>
+										<div>
+											<dt>Version</dt>
+											<dd>{status.version}</dd>
+										</div>
+										<div>
+											<dt>Edition</dt>
+											<dd>
+												{!desktop
+													? "Browser preview"
+													: status.store
+														? "Mac App Store"
+														: mac
+															? status.distribution
+																? "macOS"
+																: "macOS development build"
+															: windows
+																? "Windows"
+																: "Preview build"}
+											</dd>
+										</div>
+										<div>
+											<dt>Network</dt>
+											<dd>
+												Offline only. IDAR never connects to the internet.
+											</dd>
+										</div>
+										<div>
+											<dt>Face data</dt>
+											<dd>Stays encrypted on this computer</dd>
+										</div>
+									</dl>
+									<h3>Updates</h3>
+									<p>
+										{status.store
+											? "Updates for IDAR arrive through the Mac App Store."
+											: "IDAR does not check for updates itself, so it stays offline. Check for updates opens the IDAR updates page in your browser."}
+									</p>
+									<div className="actions">
+										<button
+											type="button"
+											className="primary"
+											disabled={!desktop || busy}
+											onClick={checkUpdates}
+										>
+											<ExternalLink />
+											{status.store
+												? "Open App Store updates"
+												: "Check for updates"}
+										</button>
+										<a href="./support.html">Support</a>
+										<a href="./privacy.html">Privacy policy</a>
+									</div>
 								</section>
 							)}
 						</>

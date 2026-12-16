@@ -4,6 +4,7 @@
 //! comes from the five YuNet landmarks; it only drives the on-screen guide
 //! and never decides whether a sample is accepted.
 use serde::Serialize;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Serialize, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -35,15 +36,19 @@ impl Step {
 }
 
 /// Turn needed on each side of the owner's straight-ahead pose, in nose
-/// offset per eye distance (about 15 degrees).
-pub const YAW: f32 = 0.15;
+/// offset per eye distance (about 20 degrees).
+pub const YAW: f32 = 0.2;
 /// Tilt needed above and below straight ahead, as a share of the eye to mouth
-/// height (about 10 degrees).
-pub const PITCH: f32 = 0.07;
+/// height (about 12 degrees).
+pub const PITCH: f32 = 0.09;
 /// Frames that set the straight-ahead pose.
-const SETTLE: usize = 8;
+const SETTLE: usize = 15;
 /// Weight of the newest frame in the smoothed pose.
-const SMOOTH: f32 = 0.5;
+const SMOOTH: f32 = 0.35;
+/// Frames the head must stay at the end of a sweep before it counts.
+const HOLD: u8 = 4;
+/// Pause after each finished step so the owner sees it complete.
+const REST: Duration = Duration::from_millis(1200);
 
 /// Pose cues from the YuNet landmarks: right eye, left eye, nose tip, right
 /// and left mouth corners. `yaw` is as seen in the mirrored preview, so it is
@@ -71,6 +76,9 @@ pub struct Guide {
     /// The head has reached the starting side of the current sweep.
     armed: bool,
     progress: f32,
+    hold: u8,
+    /// The current step is complete; the next one begins at this time.
+    rest: Option<(Step, Duration)>,
 }
 
 impl Guide {
@@ -87,14 +95,28 @@ impl Guide {
         self.armed
     }
 
-    /// Feeds one frame. `pose` is None unless exactly one face is in view.
-    pub fn observe(&mut self, pose: Option<(f32, f32)>, samples: usize, target: usize) {
+    /// Feeds one frame seen at `now`. `pose` is None unless exactly one face
+    /// is in view.
+    pub fn observe(
+        &mut self,
+        pose: Option<(f32, f32)>,
+        samples: usize,
+        target: usize,
+        now: Duration,
+    ) {
         let smooth = pose.map(|(y, p)| match self.smooth {
             Some((sy, sp)) => (sy + SMOOTH * (y - sy), sp + SMOOTH * (p - sp)),
             None => (y, p),
         });
         if pose.is_some() {
             self.smooth = smooth;
+        }
+        if let Some((step, until)) = self.rest {
+            if now < until {
+                return;
+            }
+            self.rest = None;
+            self.next(step);
         }
         match self.step {
             Step::Position | Step::Done => {}
@@ -117,7 +139,8 @@ impl Guide {
                         median(self.settle.iter().map(|p| p.0)),
                         median(self.settle.iter().map(|p| p.1)),
                     );
-                    self.next(Step::LeftToRight);
+                    self.progress = 1.;
+                    self.rest = Some((Step::LeftToRight, now + REST));
                 }
             }
             Step::LeftToRight | Step::RightToLeft | Step::BottomToTop => {
@@ -134,13 +157,16 @@ impl Guide {
                     }
                     return;
                 }
-                self.progress = self.progress.max(((d + 1.) / 2.).clamp(0., 1.));
-                if d >= 1. {
-                    self.next(match self.step {
+                self.progress = self.progress.max(((d + 1.) / 2.).clamp(0., 0.98));
+                self.hold = if d >= 1. { self.hold + 1 } else { 0 };
+                if self.hold >= HOLD {
+                    self.progress = 1.;
+                    let next = match self.step {
                         Step::LeftToRight => Step::RightToLeft,
                         Step::RightToLeft => Step::BottomToTop,
                         _ => Step::Finish,
-                    });
+                    };
+                    self.rest = Some((next, now + REST));
                 }
             }
             Step::Finish => {
@@ -156,6 +182,7 @@ impl Guide {
         self.step = step;
         self.armed = false;
         self.progress = 0.;
+        self.hold = 0;
         // The right-to-left sweep begins where left-to-right ended.
         if step == Step::RightToLeft {
             self.armed = true;
@@ -164,6 +191,9 @@ impl Guide {
 
     /// What the owner should do now.
     pub fn instruction(&self) -> &'static str {
+        if self.rest.is_some() {
+            return "Done. Get ready for the next step.";
+        }
         match (self.step, self.armed) {
             (Step::Position, _) => "Center your face in the oval, then press Start.",
             (Step::Center, _) => "Look straight at the camera and hold still.",
@@ -181,9 +211,10 @@ impl Guide {
     /// Compact JSON for the preview channel.
     pub fn json(&self, samples: usize, target: usize, faces: usize) -> String {
         format!(
-            r#"{{"step":"{}","armed":{},"progress":{:.3},"samples":{},"target":{},"faces":{}}}"#,
+            r#"{{"step":"{}","armed":{},"resting":{},"progress":{:.3},"samples":{},"target":{},"faces":{}}}"#,
             self.step.name(),
             self.armed,
+            self.rest.is_some(),
             self.progress,
             samples,
             target,
@@ -225,45 +256,47 @@ mod tests {
     #[test]
     fn walks_through_every_sweep() {
         let mut g = Guide::default();
-        g.observe(Some((0., 0.5)), 0, 7);
+        let mut t = Duration::ZERO;
+        let mut feed = |g: &mut Guide, pose, samples, frames: usize| {
+            for _ in 0..frames {
+                t += Duration::from_millis(33);
+                g.observe(pose, samples, 7, t);
+            }
+        };
+        feed(&mut g, Some((0., 0.5)), 0, 1);
         assert_eq!(g.step(), Step::Position);
         g.start();
-        for _ in 0..SETTLE {
-            g.observe(Some((0.02, 0.5)), 0, 7);
-        }
+        feed(&mut g, Some((0.02, 0.5)), 0, SETTLE);
         assert_eq!(g.step(), Step::Center, "waits for a first sample");
-        g.observe(Some((0.02, 0.5)), 1, 7);
+        feed(&mut g, Some((0.02, 0.5)), 1, 1);
+        assert!(g.rest.is_some(), "pauses before the first sweep");
+        feed(&mut g, Some((0.02, 0.5)), 1, 40);
         assert_eq!(g.step(), Step::LeftToRight);
 
         // Turning right first does nothing until the head has been left.
-        for _ in 0..10 {
-            g.observe(Some((0.3, 0.5)), 1, 7);
-        }
+        feed(&mut g, Some((0.4, 0.5)), 1, 20);
         assert_eq!((g.step(), g.armed()), (Step::LeftToRight, false));
-        for _ in 0..10 {
-            g.observe(Some((-0.3, 0.5)), 2, 7);
-        }
+        feed(&mut g, Some((-0.4, 0.5)), 2, 20);
         assert!(g.armed());
-        for _ in 0..10 {
-            g.observe(Some((0.3, 0.5)), 3, 7);
-        }
+        // A brief touch of the far side is not enough.
+        feed(&mut g, Some((0.4, 0.5)), 3, 2);
+        feed(&mut g, Some((0., 0.5)), 3, 6);
+        assert!(g.rest.is_none());
+        feed(&mut g, Some((0.4, 0.5)), 3, 20);
+        assert_eq!(g.step(), Step::LeftToRight, "still resting");
+        assert!(g.json(3, 7, 1).contains(r#""resting":true"#));
+        feed(&mut g, Some((0.4, 0.5)), 3, 40);
         assert_eq!((g.step(), g.armed()), (Step::RightToLeft, true));
-        for _ in 0..10 {
-            g.observe(Some((-0.3, 0.5)), 4, 7);
-        }
+        feed(&mut g, Some((-0.4, 0.5)), 4, 60);
         assert_eq!((g.step(), g.armed()), (Step::BottomToTop, false));
-        for _ in 0..10 {
-            g.observe(Some((0., 0.7)), 5, 7);
-        }
+        feed(&mut g, Some((0., 0.75)), 5, 20);
         assert!(g.armed());
         // Losing the face keeps progress.
-        g.observe(None, 5, 7);
+        feed(&mut g, None, 5, 1);
         assert!(g.armed());
-        for _ in 0..10 {
-            g.observe(Some((0., 0.3)), 6, 7);
-        }
+        feed(&mut g, Some((0., 0.25)), 6, 60);
         assert_eq!(g.step(), Step::Finish);
-        g.observe(Some((0., 0.5)), 7, 7);
+        feed(&mut g, Some((0., 0.5)), 7, 1);
         assert_eq!(g.step(), Step::Done);
         assert!(g.json(7, 7, 1).starts_with(r#"{"step":"done""#));
     }

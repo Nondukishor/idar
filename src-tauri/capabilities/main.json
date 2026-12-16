@@ -22,6 +22,7 @@
   "allow-test-verification",
   "allow-lock-now",
   "allow-reopen-after-accessibility",
+  "allow-open-updates",
   "allow-enrollment-status",
   "allow-begin-enrollment",
   "allow-start-enrollment-scan",

@@ -259,7 +259,7 @@ it("enrolls on macOS with a fresh prompt for start and save", async () => {
 	).toBeTruthy();
 	fireEvent.click(button("Verify and start"));
 	// The camera preview comes first; the scan starts only on Start.
-	await screen.findByText("Position your face");
+	await screen.findByText("Fit your face inside the circle");
 	expect(ipc.mock.calls.map(([name]) => name)).not.toContain(
 		"start_enrollment_scan",
 	);
@@ -346,7 +346,7 @@ it("shows the live preview only while capturing", async () => {
 	expect(
 		await screen.findByRole("img", { name: "Live camera preview" }),
 	).toBeTruthy();
-	expect(screen.getByText(/3 of 7 samples/)).toBeTruthy();
+	expect(screen.getByRole("dialog", { name: "Face scan" })).toBeTruthy();
 	expect(button("Start")).toBeTruthy();
 });
 
@@ -673,7 +673,7 @@ it("discards unfinished Mac enrollment when leaving Setup", async () => {
 			name: "Verify with Touch ID or password",
 		}),
 	);
-	await screen.findByText("Position your face");
+	await screen.findByText("Fit your face inside the circle");
 	fireEvent.click(button("Settings"));
 	expect(ipc).toHaveBeenCalledWith("cancel_enrollment");
 });

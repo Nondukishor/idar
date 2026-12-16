@@ -91,6 +91,7 @@ export type Status = {
 	startupPending?: boolean;
 	recognitionProfile?: string;
 	distribution?: boolean;
+	store?: boolean;
 	lockAccess?: boolean;
 	accessibilityPrompt?: boolean;
 	cameraActive: boolean;
@@ -132,6 +133,7 @@ type Commands = {
 	clear_activity: undefined;
 	lock_now: undefined;
 	reopen_after_accessibility: undefined;
+	open_updates: undefined;
 	export_activity: undefined;
 	arm: { dryRun: boolean };
 	disarm: undefined;

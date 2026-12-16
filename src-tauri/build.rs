@@ -110,6 +110,7 @@ fn main() {
         "test_verification",
         "lock_now",
         "reopen_after_accessibility",
+        "open_updates",
         "enrollment_status",
         "begin_enrollment",
         "start_enrollment_scan",
