@@ -24,6 +24,7 @@
   "allow-reopen-after-accessibility",
   "allow-enrollment-status",
   "allow-begin-enrollment",
+  "allow-start-enrollment-scan",
   "allow-commit-enrollment",
   "allow-cancel-enrollment",
   "allow-delete-enrollment",

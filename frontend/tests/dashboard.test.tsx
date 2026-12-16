@@ -229,11 +229,21 @@ it("enrolls on macOS with a fresh prompt for start and save", async () => {
 		hint: null,
 	};
 	let phase = "idle";
+	let enrolled = false;
 	ipc.mockReset().mockImplementation(async (name: string) => {
 		if (name === "enrollment_status")
-			return { ...report, phase, samples: phase === "ready" ? 7 : 0 };
-		if (name === "begin_enrollment") phase = "ready";
-		if (name === "commit_enrollment") phase = "idle";
+			return {
+				...report,
+				phase,
+				enrolled,
+				samples: phase === "ready" ? 7 : 0,
+			};
+		if (name === "begin_enrollment") phase = "capturing";
+		if (name === "start_enrollment_scan") phase = "ready";
+		if (name === "commit_enrollment") {
+			phase = "idle";
+			enrolled = true;
+		}
 		return name === "get_status" ? mac : null;
 	});
 	render(<App />);
@@ -248,17 +258,26 @@ it("enrolls on macOS with a fresh prompt for start and save", async () => {
 		screen.getByText(/Each sample must pass a liveness check/),
 	).toBeTruthy();
 	fireEvent.click(button("Verify and start"));
-	await screen.findByText("Save your enrollment");
-	fireEvent.click(button("Verify and save"));
-	await screen.findByText("Enroll your face");
+	// The camera preview comes first; the scan starts only on Start.
+	await screen.findByText("Position your face");
+	expect(ipc.mock.calls.map(([name]) => name)).not.toContain(
+		"start_enrollment_scan",
+	);
+	fireEvent.click(button("Start"));
+	// A finished scan saves at once, which asks to verify again.
+	await screen.findByText("Face enrolled successfully");
 	const calls = ipc.mock.calls.map(([name]) => name);
 	expect(calls).toContain("test_verification");
 	expect(ipc).toHaveBeenCalledWith("begin_enrollment", {
 		preview: expect.anything(),
 	});
 	expect(calls.indexOf("begin_enrollment")).toBeLessThan(
+		calls.indexOf("start_enrollment_scan"),
+	);
+	expect(calls.indexOf("start_enrollment_scan")).toBeLessThan(
 		calls.indexOf("commit_enrollment"),
 	);
+	expect(calls.filter((n) => n === "commit_enrollment")).toHaveLength(1);
 });
 
 it("lists missing model files before any prompt", async () => {
@@ -328,6 +347,7 @@ it("shows the live preview only while capturing", async () => {
 		await screen.findByRole("img", { name: "Live camera preview" }),
 	).toBeTruthy();
 	expect(screen.getByText(/3 of 7 samples/)).toBeTruthy();
+	expect(button("Start")).toBeTruthy();
 });
 
 it("parses preview frames with face boxes", async () => {
@@ -653,7 +673,7 @@ it("discards unfinished Mac enrollment when leaving Setup", async () => {
 			name: "Verify with Touch ID or password",
 		}),
 	);
-	await screen.findByText("Capturing samples");
+	await screen.findByText("Position your face");
 	fireEvent.click(button("Settings"));
 	expect(ipc).toHaveBeenCalledWith("cancel_enrollment");
 });

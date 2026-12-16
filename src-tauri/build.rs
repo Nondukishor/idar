@@ -112,6 +112,7 @@ fn main() {
         "reopen_after_accessibility",
         "enrollment_status",
         "begin_enrollment",
+        "start_enrollment_scan",
         "commit_enrollment",
         "cancel_enrollment",
         "delete_enrollment",

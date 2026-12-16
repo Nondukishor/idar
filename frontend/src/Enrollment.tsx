@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
+	ArrowDown,
+	ArrowLeft,
+	ArrowRight,
+	ArrowUp,
 	Camera,
+	Check,
 	CircleCheck,
 	FolderOpen,
 	ScanFace,
@@ -9,17 +14,110 @@ import {
 } from "lucide-react";
 
 type Phase = "idle" | "capturing" | "ready" | "failed";
+type Step =
+	| "position"
+	| "center"
+	| "leftToRight"
+	| "rightToLeft"
+	| "bottomToTop"
+	| "finish"
+	| "done";
 type Report = {
 	supported: boolean;
 	enrolled: boolean | null;
 	modelDir: string | null;
 	missing: string[];
 	phase: Phase;
+	step?: Step;
 	samples: number;
 	target: number;
 	hint: string | null;
 };
 type Run = (action: () => Promise<string>) => Promise<void>;
+/** Scan guide state sent with the preview frames. */
+type Guide = {
+	step: Step;
+	armed: boolean;
+	progress: number;
+	samples: number;
+	target: number;
+	faces: number;
+};
+
+const SWEEPS: { step: Step; label: string }[] = [
+	{ step: "leftToRight", label: "Left to right" },
+	{ step: "rightToLeft", label: "Right to left" },
+	{ step: "bottomToTop", label: "Bottom to top" },
+];
+
+function isGuide(data: unknown): data is Guide {
+	return (
+		typeof data === "object" &&
+		data !== null &&
+		!(data instanceof ArrayBuffer) &&
+		!ArrayBuffer.isView(data) &&
+		!Array.isArray(data) &&
+		typeof (data as Guide).step === "string"
+	);
+}
+
+/** The direction cue over the preview, in mirrored screen space. */
+function cue(step: Step, armed: boolean) {
+	switch (step) {
+		case "leftToRight":
+			return armed
+				? {
+						Icon: ArrowRight,
+						text: "Slowly turn your head to the right",
+						move: "right",
+					}
+				: {
+						Icon: ArrowLeft,
+						text: "Turn your head to the left",
+						move: "hold-left",
+					};
+		case "rightToLeft":
+			return armed
+				? {
+						Icon: ArrowLeft,
+						text: "Slowly turn your head to the left",
+						move: "left",
+					}
+				: {
+						Icon: ArrowRight,
+						text: "Turn your head to the right",
+						move: "hold-right",
+					};
+		case "bottomToTop":
+			return armed
+				? {
+						Icon: ArrowUp,
+						text: "Slowly raise your head and look up",
+						move: "up",
+					}
+				: {
+						Icon: ArrowDown,
+						text: "Lower your chin and look down",
+						move: "hold-down",
+					};
+		case "center":
+			return {
+				Icon: null,
+				text: "Look straight at the camera and hold still",
+				move: "",
+			};
+		case "finish":
+			return {
+				Icon: null,
+				text: "Look straight at the camera. Almost done",
+				move: "",
+			};
+		case "done":
+			return { Icon: null, text: "Scan complete", move: "" };
+		default:
+			return { Icon: null, text: "Center your face in the oval", move: "" };
+	}
+}
 
 /**
  * Frame layout (little-endian): width u16, height u16, box count u8, then
@@ -86,6 +184,9 @@ export function Enrollment({
 		? "Touch ID or your password"
 		: "Windows Hello or your PIN";
 	const [report, set] = useState<Report>();
+	const [guide, setGuide] = useState<Guide>();
+	const [enrolledNow, setEnrolledNow] = useState(false);
+	const saving = useRef(false);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const load = useCallback(async () => {
 		try {
@@ -114,16 +215,48 @@ export function Enrollment({
 	}, [capturing, load]);
 	const start = () =>
 		run(async () => {
-			const preview = new Channel<unknown>((frame) =>
-				draw(canvas.current, frame),
+			setGuide(undefined);
+			setEnrolledNow(false);
+			saving.current = false;
+			const preview = new Channel<unknown>((message) =>
+				isGuide(message) ? setGuide(message) : draw(canvas.current, message),
 			);
 			try {
 				await invoke("begin_enrollment", { preview });
-				return "Verified. Capturing samples. Look at the camera.";
+				return "Camera is on. Center your face, then press Start.";
 			} finally {
 				await load();
 			}
 		});
+	const scan = () =>
+		run(async () => {
+			try {
+				await invoke("start_enrollment_scan");
+				return "Scanning. Follow the arrows on the preview.";
+			} finally {
+				await load();
+			}
+		});
+	const save = useCallback(
+		() =>
+			run(async () => {
+				try {
+					await invoke("commit_enrollment");
+					setEnrolledNow(true);
+					return "Your face was enrolled successfully.";
+				} finally {
+					await load();
+				}
+			}),
+		[run, load],
+	);
+	// When the scan finishes, save right away; the save asks to verify again.
+	const ready = report?.phase === "ready";
+	useEffect(() => {
+		if (!ready || saving.current) return;
+		saving.current = true;
+		void save();
+	}, [ready, save]);
 	const act = (name: string, text: string) =>
 		run(async () => {
 			try {
@@ -183,16 +316,27 @@ export function Enrollment({
 				</div>
 			</>
 		);
-	if (report.phase === "capturing")
+	if (report.phase === "capturing") {
+		const step = guide?.step ?? report.step ?? "position";
+		const positioning = step === "position";
+		const faces = guide?.faces ?? 0;
+		const { Icon, text, move } = cue(step, guide?.armed ?? false);
+		const current = SWEEPS.findIndex((s) => s.step === step);
+		const finished = step === "finish" || step === "done";
+		const samples = guide?.samples ?? report.samples;
+		const progress = positioning ? 0 : (guide?.progress ?? 0);
+		const detail =
+			report.hint && !report.hint.startsWith(text) ? report.hint : null;
 		return (
 			<>
 				<Camera />
-				<h2>Capturing samples</h2>
+				<h2>{positioning ? "Position your face" : "Scanning your face"}</h2>
 				<p>
-					The camera is on. The preview stays on this screen and nothing is
-					saved while capturing.
+					{positioning
+						? "Center your face in the oval in good light. When you are ready, press Start and follow the arrows. Nothing is saved while the camera is on."
+						: "Move your head slowly in the direction of the arrow. Keep your face inside the oval."}
 				</p>
-				<div className="preview">
+				<div className={`preview scan${move ? ` move-${move}` : ""}`}>
 					<canvas
 						ref={canvas}
 						width={320}
@@ -200,18 +344,63 @@ export function Enrollment({
 						role="img"
 						aria-label="Live camera preview"
 					/>
-					<div className="guide" aria-hidden="true" />
+					<div
+						className={`guide${faces === 1 ? " found" : ""}`}
+						aria-hidden="true"
+					/>
+					{Icon && (
+						<div className="cue" aria-hidden="true">
+							<Icon />
+						</div>
+					)}
 					<span className="live">Live</span>
 				</div>
-				<progress
-					max={report.target}
-					value={report.samples}
-					aria-label="Samples collected"
-				/>
-				<p aria-live="polite">
-					{report.samples} of {report.target} samples. {report.hint ?? ""}
+				<p className="instruction" aria-live="polite">
+					{text}
+				</p>
+				{detail && <p className="hint">{detail}</p>}
+				{!positioning && (
+					<>
+						<ol className="scan-steps" aria-label="Scan steps">
+							{SWEEPS.map((s, i) => {
+								const state =
+									finished || (current >= 0 && i < current)
+										? "done"
+										: i === current
+											? "active"
+											: "pending";
+								return (
+									<li key={s.step} className={state}>
+										<span className="dot">
+											{state === "done" ? <Check /> : i + 1}
+										</span>
+										{s.label}
+									</li>
+								);
+							})}
+						</ol>
+						<progress
+							max={1}
+							value={progress}
+							aria-label="Progress of this step"
+						/>
+					</>
+				)}
+				<p className="samples">
+					{samples} of {report.target} samples captured
 				</p>
 				<div className="actions">
+					{positioning && (
+						<button
+							type="button"
+							className="primary"
+							disabled={busy || (guide !== undefined && faces !== 1)}
+							onClick={scan}
+						>
+							<ScanFace />
+							Start
+						</button>
+					)}
 					<button
 						type="button"
 						onClick={() => act("cancel_enrollment", "Enrollment canceled.")}
@@ -221,14 +410,15 @@ export function Enrollment({
 				</div>
 			</>
 		);
+	}
 	if (report.phase === "ready")
 		return (
 			<>
 				<CircleCheck />
-				<h2>Save your enrollment</h2>
+				<h2>Scan complete. Save your face</h2>
 				<p>
-					{report.samples} samples were collected and the camera is off. Saving
-					stores the face templates in {store}, and it asks you to verify again.
+					Your face was scanned and the camera is off. Saving stores the face
+					templates in {store}, and it asks you to verify with {verifier} again.
 				</p>
 				{caveat}
 				<div className="actions">
@@ -236,9 +426,7 @@ export function Enrollment({
 						type="button"
 						className="primary"
 						disabled={busy}
-						onClick={() =>
-							act("commit_enrollment", `Enrollment saved to ${store}.`)
-						}
+						onClick={save}
 					>
 						Verify and save
 					</button>
@@ -250,6 +438,24 @@ export function Enrollment({
 						}
 					>
 						Discard
+					</button>
+				</div>
+			</>
+		);
+	if (enrolledNow && report.enrolled)
+		return (
+			<>
+				<div className="success" aria-hidden="true">
+					<Check />
+				</div>
+				<h2>Face enrolled successfully</h2>
+				<p>
+					IDAR now recognizes your face. The templates are stored in {store} on
+					this computer, and the camera is off.
+				</p>
+				<div className="actions">
+					<button type="button" className="primary" onClick={done}>
+						Done
 					</button>
 				</div>
 			</>
@@ -266,7 +472,7 @@ export function Enrollment({
 			<p>
 				{report.enrolled
 					? `Templates for one face are stored in ${store} on this computer. Replacing or deleting them requires ${verifier}.`
-					: `After you verify with ${verifier}, IDAR turns on the camera and collects ${report.target} samples. Face the camera in good light and turn your head slightly. The camera turns off when capture ends.`}
+					: `After you verify with ${verifier}, IDAR turns on the camera so you can center your face. Press Start, then turn your head left to right, right to left, and finally from down to up. The camera turns off when the scan ends.`}
 			</p>
 			{mac && report.missing.length > 0 && (
 				<p role="alert">

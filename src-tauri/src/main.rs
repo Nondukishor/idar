@@ -267,6 +267,10 @@ async fn commit_enrollment(app: AppHandle) -> Reply<()> {
     save(&app, Change::Record(Code::EnrollmentSaved))
 }
 #[tauri::command]
+fn start_enrollment_scan(app: AppHandle) -> Reply<()> {
+    enroll::start_scan(&app)
+}
+#[tauri::command]
 fn cancel_enrollment(app: AppHandle) -> Reply<()> {
     enroll::cancel(&app)
 }
@@ -523,6 +527,7 @@ fn main() {
             resume_monitoring,
             enrollment_status,
             begin_enrollment,
+            start_enrollment_scan,
             commit_enrollment,
             cancel_enrollment,
             delete_enrollment

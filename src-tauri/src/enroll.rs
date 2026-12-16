@@ -3,6 +3,9 @@
 //! capture thread. The candidate templates are written only to the login
 //! keychain (macOS) or a DPAPI-encrypted per-user file (Windows).
 use serde::Serialize;
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod guide;
+pub use guide::Step;
 use tauri::{
     AppHandle, Manager,
     ipc::{Channel, InvokeResponseBody},
@@ -143,6 +146,7 @@ pub struct Report {
     model_dir: Option<String>,
     missing: Vec<&'static str>,
     phase: Phase,
+    step: Step,
     samples: u8,
     target: u8,
     hint: Option<&'static str>,
@@ -197,6 +201,7 @@ mod live {
     #[derive(Default)]
     struct Shared {
         phase: Phase,
+        step: Step,
         samples: u8,
         hint: Option<&'static str>,
         candidate: Option<Candidate>,
@@ -205,6 +210,8 @@ mod live {
     pub struct Enroller {
         shared: Arc<Mutex<Shared>>,
         cancel: Arc<AtomicBool>,
+        /// Set when the owner presses Start on the camera preview.
+        scan: Arc<AtomicBool>,
     }
     const BUSY: &str = "Enrollment state is unavailable. Restart IDAR.";
 
@@ -255,10 +262,22 @@ mod live {
             model_dir: model_dir(app).map(|d| d.display().to_string()),
             missing: missing(app),
             phase: s.phase,
+            step: s.step,
             samples: s.samples,
             target: TARGET,
             hint: s.hint,
         })
+    }
+
+    /// Starts the guided scan once the owner sees their face in the preview.
+    pub fn start_scan(app: &AppHandle) -> Reply<()> {
+        let state = app.state::<Enroller>();
+        let s = state.shared.lock().map_err(|_| BUSY)?;
+        if s.phase != Phase::Capturing {
+            return Err("The camera is not on. Start enrollment again.");
+        }
+        state.scan.store(true, Ordering::Release);
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -279,6 +298,7 @@ mod live {
             }
             *s = Shared::default();
             state.cancel.store(false, Ordering::Release);
+            state.scan.store(false, Ordering::Release);
         }
         if !missing(&app).is_empty() {
             return Err("Model files are missing. See the folder shown on this page.");
@@ -321,11 +341,12 @@ mod live {
         }
         let shared = state.shared.clone();
         let cancel = state.cancel.clone();
+        let scan = state.scan.clone();
         std::thread::Builder::new()
             .name("enrollment".into())
             .spawn({
                 let app = app.clone();
-                move || capture(app, shared, cancel, candidate, models, preview)
+                move || capture(app, shared, cancel, scan, candidate, models, preview)
             })
             .map_err(|_| {
                 if let Ok(mut s) = state.shared.lock() {
@@ -346,6 +367,7 @@ mod live {
         _app: AppHandle,
         shared: Arc<Mutex<Shared>>,
         cancel: Arc<AtomicBool>,
+        scan: Arc<AtomicBool>,
         mut candidate: Candidate,
         mut models: Models,
         preview: Preview,
@@ -389,17 +411,30 @@ mod live {
         else {
             return fail("The camera could not be opened.");
         };
-        update(&mut |s| s.hint = Some("Look at the camera."));
-        let deadline = origin + Duration::from_secs(90);
+        let mut guide = guide::Guide::default();
+        update(&mut |s| s.hint = Some(guide.instruction()));
+        // The preview may wait a while for Start; the scan itself has 90 s.
+        let wait_deadline = origin + Duration::from_secs(180);
+        let mut scan_deadline: Option<Instant> = None;
         let mut last_accepted: Option<Instant> = None;
         let mut last_preview: Option<Instant> = None;
+        let mut last_error: Option<&'static str> = None;
         let mut count = 0usize;
-        while count < usize::from(TARGET) {
+        let target = usize::from(TARGET);
+        while guide.step() != Step::Done {
             if cancel.load(Ordering::Acquire) {
                 return update(&mut |s| *s = Shared::default());
             }
-            if Instant::now() > deadline {
-                return fail("Enrollment timed out. Try again in better light.");
+            match scan_deadline {
+                None if Instant::now() > wait_deadline => {
+                    return fail(
+                        "The camera turned off because the scan did not start. Try again.",
+                    );
+                }
+                Some(d) if Instant::now() > d => {
+                    return fail("Enrollment timed out. Try again in better light.");
+                }
+                _ => {}
             }
             let frame = match stream.next_fresh(Duration::from_secs(2), Duration::from_millis(200))
             {
@@ -416,43 +451,72 @@ mod live {
                 Err(CameraError::PermissionDenied) => return fail(platform::CAMERA_DENIED),
                 Err(_) => return fail("The camera disconnected or is in use by another app."),
             };
+            if scan_deadline.is_none() && scan.load(Ordering::Acquire) {
+                scan_deadline = Some(Instant::now() + Duration::from_secs(90));
+                guide.start();
+            }
+            // Detection here drives the preview boxes and the head-movement
+            // guide only; enrollment detects again on the same frame.
+            let faces = models.detector.detect(&frame).unwrap_or_default();
+            let pose = match faces.as_slice() {
+                [face] => guide::pose(&face.landmarks),
+                _ => None,
+            };
+            guide.observe(pose, count, target);
             // About 15 previews per second. A closed window just drops them.
-            // Detection for the boxes is display-only; enrollment detects again.
             if last_preview.is_none_or(|t| t.elapsed() >= Duration::from_millis(66))
-                && let Some(bytes) =
-                    preview_bytes(&frame, &models.detector.detect(&frame).unwrap_or_default())
+                && let Some(bytes) = preview_bytes(&frame, &faces)
             {
                 last_preview = Some(Instant::now());
                 let _ = preview.send(InvokeResponseBody::Raw(bytes));
+                let _ = preview.send(InvokeResponseBody::Json(guide.json(
+                    count,
+                    target,
+                    faces.len(),
+                )));
             }
-            // Space samples out so natural movement adds variation.
-            if last_accepted.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
-                continue;
-            }
-            match candidate.collect(
-                &frame,
-                || origin.elapsed(),
-                &mut models.detector,
-                &mut models.recognizer,
-                models
-                    .liveness
-                    .as_mut()
-                    .map(|check| check.as_mut() as &mut dyn fs_face_engine::LivenessDetector),
-            ) {
-                Ok(n) => {
-                    count = n;
-                    last_accepted = Some(Instant::now());
-                    let samples = u8::try_from(n).unwrap_or(TARGET);
-                    update(&mut |s| {
-                        s.samples = samples;
-                        s.hint = Some("Good. Turn your head slightly between samples.");
-                    });
+            let scanning = scan_deadline.is_some() && guide.step() != Step::Done;
+            // Space samples out so the movement adds variation.
+            if scanning
+                && count < target
+                && !last_accepted.is_some_and(|t| t.elapsed() < Duration::from_millis(400))
+            {
+                match candidate.collect(
+                    &frame,
+                    || origin.elapsed(),
+                    &mut models.detector,
+                    &mut models.recognizer,
+                    models
+                        .liveness
+                        .as_mut()
+                        .map(|check| check.as_mut() as &mut dyn fs_face_engine::LivenessDetector),
+                ) {
+                    Ok(n) => {
+                        count = n;
+                        last_accepted = Some(Instant::now());
+                        last_error = None;
+                    }
+                    Err(EnrollmentError::Duplicate | EnrollmentError::Stale) => {}
+                    Err(e) => last_error = Some(hint(&e)),
                 }
-                Err(e) => {
-                    let text = hint(&e);
-                    update(&mut |s| s.hint = Some(text));
-                }
             }
+            // Turned faces often miss a sample; that is expected, so sample
+            // problems are shown only while looking straight ahead.
+            let text = match (faces.len(), guide.step()) {
+                (0, Step::Position | Step::Center | Step::Finish) => {
+                    "Move your face into the oval."
+                }
+                (0, _) => "Keep your face in view of the camera.",
+                (1, Step::Center | Step::Finish) => last_error.unwrap_or(guide.instruction()),
+                (1, _) => guide.instruction(),
+                _ => "Make sure only your face is in view.",
+            };
+            let (step, samples) = (guide.step(), u8::try_from(count).unwrap_or(TARGET));
+            update(&mut |s| {
+                s.step = step;
+                s.samples = samples;
+                s.hint = Some(text);
+            });
         }
         // Dropping the stream ends capture before the candidate is offered.
         drop(stream);
@@ -522,6 +586,7 @@ mod other {
             model_dir: model_dir(app).map(|d| d.display().to_string()),
             missing: missing(app),
             phase: Phase::Idle,
+            step: Step::Position,
             samples: 0,
             target: TARGET,
             hint: None,
@@ -535,6 +600,9 @@ mod other {
     }
     pub fn cancel(_: &AppHandle) -> Reply<()> {
         Ok(())
+    }
+    pub fn start_scan(_: &AppHandle) -> Reply<()> {
+        Err(UNSUPPORTED)
     }
     pub async fn delete(_: &AppHandle) -> Reply<()> {
         Err(UNSUPPORTED)
