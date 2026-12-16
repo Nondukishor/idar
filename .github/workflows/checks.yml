@@ -23,3 +23,21 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
       - run: npm --prefix frontend run desktop -- build --debug --no-bundle
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.11"
+      - name: Check Mac release tooling and inspect local DMG
+        if: runner.os == 'macOS'
+        env:
+          CI: "true"
+        run: |
+          python3 -IB -m unittest discover -s scripts -p 'test_mac*.py'
+          npm --prefix frontend audit
+          node scripts/tauri.mjs build --bundles dmg
+          python3 -IB scripts/mac_package.py inspect target/release/bundle/dmg/FaceSentinel_*.dmg
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: macos-notices
+          path: target/release-notices/*-apple-darwin/

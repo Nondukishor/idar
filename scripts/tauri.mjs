@@ -43,6 +43,28 @@ if (args[0] === "build" && !args.includes("--debug") && !args.includes("-d")) {
   const resources = Object.fromEntries(
     readdirSync(`${root}/target/bundle-models`).map((f) => [`../target/bundle-models/${f}`, `models/${f}`]),
   );
+  if (platform.startsWith("macos-")) {
+    const triple = platform === "macos-arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
+    const staged = process.env.FS_MAC_STAGED_MODELS;
+    if (process.env.FS_MAC_DISTRIBUTION === "1") {
+      const identity = process.env.APPLE_SIGNING_IDENTITY;
+      if (!identity?.startsWith("Developer ID Application:") ||
+          !/^[A-Z0-9]{10}$/.test(process.env.APPLE_TEAM_ID ?? "") ||
+          !identity.endsWith(`(${process.env.APPLE_TEAM_ID})`)) {
+        throw new Error("Set APPLE_SIGNING_IDENTITY and its matching APPLE_TEAM_ID.");
+      }
+      // Hash the final nested signature before Cargo embeds the runtime pin.
+      const signed = spawnSync("/usr/bin/codesign", ["--force", "--timestamp", "--options", "runtime",
+        "--sign", identity, staged + "/libonnxruntime.dylib"], { stdio: "inherit" });
+      if (signed.status !== 0) process.exit(signed.status ?? 1);
+    }
+    const inventory = spawnSync(python, ["-I", "scripts/release.py", "notices", "--target", triple],
+      { cwd: root, stdio: "inherit", env: { ...process.env, FS_MODEL_DIR: staged } });
+    if (inventory.status !== 0) process.exit(inventory.status ?? 1);
+    for (const name of ["LICENSE", "PRIVACY.md", "sbom.cdx.json", "THIRD-PARTY-NOTICES.txt", "build.json"]) {
+      resources[`../target/release-notices/${triple}/${name}`] = `release/${name}`;
+    }
+  }
   args.splice(1, 0, "--config", JSON.stringify({ bundle: { resources } }));
 }
 
