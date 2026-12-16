@@ -21,6 +21,7 @@
   "allow-simulate",
   "allow-test-verification",
   "allow-lock-now",
+  "allow-reopen-after-accessibility",
   "allow-enrollment-status",
   "allow-begin-enrollment",
   "allow-commit-enrollment",

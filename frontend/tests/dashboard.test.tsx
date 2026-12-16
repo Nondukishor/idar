@@ -706,3 +706,42 @@ it("offers the local privacy policy before Mac camera consent", async () => {
 		),
 	).toBe("./privacy.html");
 });
+
+it("offers an explicit restart after an interactive Accessibility request", async () => {
+	ipc.mockResolvedValue({ ...mac, lockAccess: false });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	expect(screen.queryByRole("dialog")).toBeNull();
+	ipc
+		.mockRejectedValueOnce("Enable IDAR in Accessibility")
+		.mockResolvedValueOnce({
+			...mac,
+			lockAccess: false,
+			accessibilityPrompt: true,
+		});
+	fireEvent.click(button("Turn on protection"));
+	await screen.findByRole("dialog", { name: "Reopen IDAR?" });
+	expect(
+		ipc.mock.calls.some(([cmd]) => cmd === "reopen_after_accessibility"),
+	).toBe(false);
+	fireEvent.click(button("Quit & Reopen"));
+	await screen.findByText("Reopening IDAR…");
+	expect(ipc).toHaveBeenCalledWith("reopen_after_accessibility", undefined);
+});
+
+it("allows continuing when Accessibility takes effect on return", async () => {
+	ipc
+		.mockResolvedValueOnce({
+			...mac,
+			accessibilityPrompt: true,
+			lockAccess: false,
+		})
+		.mockResolvedValue({ ...mac, lockAccess: true });
+	render(<App />);
+	await screen.findByRole("dialog", { name: "Reopen IDAR?" });
+	expect(button("Later")).toBeTruthy();
+	fireEvent.focus(window);
+	fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(ipc.mock.calls.every(([cmd]) => cmd === "get_status")).toBe(true);
+});

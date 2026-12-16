@@ -625,3 +625,10 @@ Renamed the app to IDAR (Is Desk Auth Risk). Retained dev.facesentinel.desktop,
 the existing storage keys and evaluation directory. The offline pages reference
 https://idar.isauthrisk.com/privacy.html and https://idar.isauthrisk.com/support.html.
 DNS did not resolve during preparation. Hosting and public verification remain open.
+
+## 2026-12-16 · Accessibility restart prompt
+
+An interactive Mac lock permission request now offers Quit & Reopen.
+The popup rechecks access on focus and can be dismissed. The native restart
+command requires idle protection and enrollment. Automatic startup remains
+silent. Dashboard and native command tests passed. Live TCC testing remains open.

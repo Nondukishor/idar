@@ -96,6 +96,8 @@ struct Status {
     distribution: bool,
     #[cfg(target_os = "macos")]
     lock_access: bool,
+    #[cfg(target_os = "macos")]
+    accessibility_prompt: bool,
     camera_active: bool,
     armed: bool,
     /// Live policy view while protection is on.
@@ -137,6 +139,8 @@ async fn get_status(app: AppHandle) -> Reply<Status> {
         distribution: mac::DISTRIBUTION,
         #[cfg(target_os = "macos")]
         lock_access: fs_platform::macos_session::can_lock(),
+        #[cfg(target_os = "macos")]
+        accessibility_prompt: platform::take_accessibility_prompt(),
         #[cfg(target_os = "macos")]
         camera_active: fs_camera::native::camera_active(),
         #[cfg(not(target_os = "macos"))]
@@ -391,6 +395,21 @@ fn request_lock(_: &AppHandle) -> Reply<()> {
     Err("Manual locking requires Windows or macOS.")
 }
 #[tauri::command]
+fn reopen_after_accessibility(app: AppHandle) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _guard = mac::idle(&app)?;
+        app.request_restart();
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Accessibility setup requires macOS.")
+    }
+}
+
+#[tauri::command]
 fn lock_now(app: AppHandle) -> Reply<()> {
     request_lock(&app)
 }
@@ -498,6 +517,7 @@ fn main() {
             simulate,
             test_verification,
             lock_now,
+            reopen_after_accessibility,
             arm,
             disarm,
             resume_monitoring,

@@ -31,14 +31,25 @@ mod mac {
     pub fn lock() -> Result<(), PlatformError> {
         MacLocker.request_lock()
     }
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ACCESSIBILITY_PROMPT: AtomicBool = AtomicBool::new(false);
+
+    pub fn take_accessibility_prompt() -> bool {
+        ACCESSIBILITY_PROMPT.swap(false, Ordering::Relaxed)
+    }
+
     /// Only explicit user actions may bring System Settings to the front.
     pub fn lock_access(interactive: bool) -> Result<(), &'static str> {
-        ensure_access(
+        let result = ensure_access(
             interactive,
             macos_session::can_lock,
             macos_session::request_lock_access,
             macos_session::open_accessibility,
-        )
+        );
+        if interactive && result.is_err() {
+            ACCESSIBILITY_PROMPT.store(true, Ordering::Relaxed);
+        }
+        result
     }
 
     fn ensure_access(

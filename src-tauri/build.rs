@@ -109,6 +109,7 @@ fn main() {
         "simulate",
         "test_verification",
         "lock_now",
+        "reopen_after_accessibility",
         "enrollment_status",
         "begin_enrollment",
         "commit_enrollment",

@@ -92,6 +92,7 @@ export type Status = {
 	recognitionProfile?: string;
 	distribution?: boolean;
 	lockAccess?: boolean;
+	accessibilityPrompt?: boolean;
 	cameraActive: boolean;
 	armed: boolean;
 	monitor?: Monitor | null;
@@ -130,6 +131,7 @@ type Commands = {
 	test_verification: undefined;
 	clear_activity: undefined;
 	lock_now: undefined;
+	reopen_after_accessibility: undefined;
 	export_activity: undefined;
 	arm: { dryRun: boolean };
 	disarm: undefined;

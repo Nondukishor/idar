@@ -105,8 +105,10 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 1. Enroll as above, then open **Overview** and choose **Turn on
    protection**. Leave **Dry run** unticked for a real lock. If access is
    missing, IDAR requests permission and opens System Settings
-   at Privacy & Security › Accessibility. Enable IDAR, then
-   choose **Turn on protection** again. An automatic launch will
+   at Privacy & Security › Accessibility. Enable IDAR and return to the app.
+   Choose **Continue** if access is active, **Quit & Reopen** to refresh
+   permission or **Later** to dismiss. If protection is still off, choose
+   **Turn on protection** again. An automatic launch will
    wait for **Try again** before opening Settings. The
    app checks the models, reads your enrollment from the keychain (macOS
    may ask to allow this for an unsigned build) and starts the camera.

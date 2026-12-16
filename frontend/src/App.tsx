@@ -187,11 +187,16 @@ export function App() {
 	const [step, go] = useState(0);
 	const [agreed, agree] = useState(false);
 	const [confirm, ask] = useState<"clear_activity" | "lock_now" | null>(null);
+	const [reopen, promptReopen] = useState(false);
+	const reopenDialog = useRef<HTMLDialogElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const title = useRef<HTMLHeadingElement>(null);
 	const refresh = useCallback(async () => {
 		try {
-			set(await read());
+			const next = await read();
+			set(next);
+			if (next.platform === "macos" && next.accessibilityPrompt)
+				promptReopen(true);
 			fail("");
 		} catch (e) {
 			set(undefined);
@@ -207,6 +212,10 @@ export function App() {
 		if (confirm) dialog.current?.showModal();
 		else dialog.current?.close();
 	}, [confirm]);
+	useEffect(() => {
+		if (reopen && !confirm) reopenDialog.current?.showModal();
+		else reopenDialog.current?.close();
+	}, [reopen, confirm]);
 	function navigate(next: Page) {
 		select(next);
 		expand(false);
@@ -217,7 +226,7 @@ export function App() {
 		window.scrollTo(0, 0);
 		title.current?.focus();
 	}
-	async function run(action: () => Promise<string>) {
+	async function run(action: () => Promise<string>, checkAccess = false) {
 		working(true);
 		notice("");
 		fail("");
@@ -226,6 +235,7 @@ export function App() {
 			await refresh();
 			notice(text);
 		} catch (e) {
+			if (checkAccess) await refresh();
 			fail(String(e));
 		} finally {
 			working(false);
@@ -258,7 +268,7 @@ export function App() {
 			return mode
 				? `Protection is on. Lock requests are a dry run: they are logged, and nothing is locked.${kept}`
 				: `Protection is on. Your Mac locks when you step away.${kept}`;
-		});
+		}, mac && !mode);
 	const disarm = () =>
 		run(async () => {
 			await execute("disarm", undefined);
@@ -1040,6 +1050,41 @@ export function App() {
 				</div>
 			</main>
 			<dialog
+				ref={reopenDialog}
+				aria-labelledby="reopen-title"
+				onCancel={() => promptReopen(false)}
+			>
+				<h2 id="reopen-title">Reopen IDAR?</h2>
+				<p>
+					{status?.lockAccess
+						? "Accessibility access is active. You can continue without reopening IDAR."
+						: "Enable IDAR in System Settings › Privacy & Security › Accessibility. If you already enabled it, quit and reopen IDAR to refresh access."}
+				</p>
+				{remembered && (
+					<p>Saved protection will try to start again when IDAR reopens.</p>
+				)}
+				{armed && <p>Turn off protection before reopening IDAR.</p>}
+				<div className="actions">
+					<button type="button" onClick={() => promptReopen(false)}>
+						{status?.lockAccess ? "Continue" : "Later"}
+					</button>
+					<button
+						type="button"
+						className="primary"
+						disabled={unavailable || armed || !status}
+						onClick={() => {
+							promptReopen(false);
+							run(async () => {
+								await execute("reopen_after_accessibility", undefined);
+								return "Reopening IDAR…";
+							});
+						}}
+					>
+						Quit &amp; Reopen
+					</button>
+				</div>
+			</dialog>
+			<dialog
 				ref={dialog}
 				aria-labelledby="question"
 				onCancel={() => ask(null)}
@@ -1067,14 +1112,17 @@ export function App() {
 							const cmd = confirm;
 							ask(null);
 							if (cmd)
-								run(async () => {
-									await execute(cmd, undefined);
-									return cmd === "lock_now"
-										? mac
-											? "Lock shortcut sent to macOS."
-											: "Request sent to Windows. Lock confirmation is unavailable here."
-										: "Activity cleared.";
-								});
+								run(
+									async () => {
+										await execute(cmd, undefined);
+										return cmd === "lock_now"
+											? mac
+												? "Lock shortcut sent to macOS."
+												: "Request sent to Windows. Lock confirmation is unavailable here."
+											: "Activity cleared.";
+									},
+									mac && cmd === "lock_now",
+								);
 						}}
 					>
 						{" "}
