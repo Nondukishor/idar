@@ -316,6 +316,23 @@ async fn set_profile(window: WebviewWindow, profile: Profile) -> Reply<()> {
     authorize(window.clone(), Operation::UpdateProfile).await?;
     save(window.app_handle(), Change::Profile(profile))
 }
+/// Lengthening the delay weakens protection, so it needs the same
+/// verification as a profile change, and applies when protection starts.
+#[tauri::command]
+async fn set_lock_delay(window: WebviewWindow, delay_ms: Option<u32>) -> Reply<()> {
+    #[cfg(target_os = "macos")]
+    let _guard = mac::idle(window.app_handle())?;
+    if monitor::armed(window.app_handle()) {
+        return Err(
+            "Turn off protection before changing the lock delay. It applies when protection starts.",
+        );
+    }
+    if delay_ms.is_some_and(|d| !fs_security::policy::ABSENCE_CHOICES_MS.contains(&d)) {
+        return Err("Choose one of the offered lock delays.");
+    }
+    authorize(window.clone(), Operation::UpdateProfile).await?;
+    save(window.app_handle(), Change::LockDelay(delay_ms))
+}
 #[tauri::command]
 async fn set_startup(window: WebviewWindow, enabled: bool) -> Reply<()> {
     #[cfg(target_os = "macos")]
@@ -369,7 +386,8 @@ fn export_activity(app: AppHandle) -> Reply<String> {
 }
 #[tauri::command]
 fn simulate(app: AppHandle) -> Reply<u64> {
-    let delay = demo::run(access(&app, DesktopStore::snapshot)?.profile)?;
+    let local = access(&app, DesktopStore::snapshot)?;
+    let delay = demo::run(local.profile, local.lock_delay_ms)?;
     save(&app, Change::Record(Code::Simulation))?;
     Ok(delay)
 }
@@ -544,6 +562,7 @@ fn main() {
             shield::simulate_shield,
             set_consent,
             set_profile,
+            set_lock_delay,
             set_startup,
             set_retention,
             clear_activity,

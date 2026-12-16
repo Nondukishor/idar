@@ -16,7 +16,7 @@ use objc2_av_foundation::{
     AVCaptureOutput, AVCaptureSession, AVCaptureSessionPreset640x480, AVCaptureVideoDataOutput,
     AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
-use objc2_core_media::CMSampleBuffer;
+use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
     CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
     CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
@@ -31,6 +31,32 @@ use std::{
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
+/// Presence checks run at most 10 times a second, so 15 frames are plenty.
+/// Many Mac cameras default to 30; capping halves capture and conversion work.
+const FPS: f64 = 15.;
+
+/// Cap the camera at `FPS` when its active format supports that rate. An
+/// unsupported value would raise an Objective-C exception, so the format's
+/// ranges are checked first, and nothing changes if the device is busy.
+///
+/// # Safety
+/// `device` must be the input device of a running capture session.
+unsafe fn cap_frame_rate(device: &AVCaptureDevice) -> bool {
+    // SAFETY: plain property reads on a valid device and its format.
+    let supported = unsafe { device.activeFormat().videoSupportedFrameRateRanges() }
+        .iter()
+        .any(|r| unsafe { r.minFrameRate() <= FPS && FPS <= r.maxFrameRate() });
+    // SAFETY: the setter runs only while this process holds the device lock,
+    // with a duration inside a supported range.
+    unsafe {
+        if !supported || device.lockForConfiguration().is_err() {
+            return false;
+        }
+        device.setActiveVideoMinFrameDuration(CMTime::new(1, FPS as i32));
+        device.unlockForConfiguration();
+    }
+    true
+}
 /// A healthy camera delivers many frames per second. Longer silence is a failure.
 const FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -319,6 +345,8 @@ impl Device {
                 output.setSampleBufferDelegate_queue(None, None);
                 return Err(CameraError::Unavailable);
             }
+            // Set once running: starting the session can reapply the preset's rate.
+            cap_frame_rate(&device);
             Ok(Self {
                 _lease: SessionLease::acquire(&SESSIONS),
                 session,

@@ -8,14 +8,17 @@ use fs_security::{
 use fs_storage::desktop::Profile as Preference;
 use std::time::Duration;
 
-pub fn run(preference: Preference) -> super::Reply<u64> {
+/// Simulates leaving with the owner's lock delay, or the profile default.
+pub fn run(preference: Preference, delay_ms: Option<u32>) -> super::Reply<u64> {
     let profile = match preference {
         Preference::Strict => Profile::Strict,
         Preference::Balanced => Profile::Balanced,
     };
     let ms = Duration::from_millis;
+    let absence = delay_ms.map_or(profile.absence(), |d| ms(d.into()));
     let settings = Settings {
         profile,
+        absence,
         startup: ms(1000),
         freshness: ms(250),
         restore_after: None,
@@ -29,7 +32,7 @@ pub fn run(preference: Preference) -> super::Reply<u64> {
     let failure = "The simulated lock sequence did not complete.";
     let mut policy = Policy::start(settings, Duration::ZERO).ok_or(failure)?;
     let mut locker = MockLocker::default();
-    let delay = profile.absence().as_millis() as u64;
+    let delay = absence.as_millis() as u64;
     for t in (0..=delay + 100).step_by(100) {
         let observation = Observation {
             identity: if t == 0 {
@@ -77,20 +80,24 @@ pub fn run(preference: Preference) -> super::Reply<u64> {
 
 #[test]
 fn both_profiles_use_simulated_time() {
-    assert_eq!(run(Preference::Strict), Ok(500));
-    assert_eq!(run(Preference::Balanced), Ok(1500));
+    assert_eq!(run(Preference::Strict, None), Ok(500));
+    assert_eq!(run(Preference::Balanced, None), Ok(1500));
+    assert_eq!(run(Preference::Balanced, Some(10_000)), Ok(10_000));
+    assert_eq!(run(Preference::Strict, Some(60_000)), Ok(60_000));
 }
 
 pub fn shield(local: &super::Snapshot, meeting: Duration) -> super::Reply<&'static str> {
     let ms = Duration::from_millis;
     let confirm = u64::from(local.shield.confirm_ms);
     let restore = u64::from(local.shield.restore_ms);
+    let profile = if local.profile == Preference::Strict {
+        Profile::Strict
+    } else {
+        Profile::Balanced
+    };
     let settings = Settings {
-        profile: if local.profile == Preference::Strict {
-            Profile::Strict
-        } else {
-            Profile::Balanced
-        },
+        profile,
+        absence: profile.absence(),
         startup: ms(1000),
         freshness: ms(250),
         bystander: ms(confirm),

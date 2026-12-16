@@ -224,20 +224,38 @@ mod live {
         Ok(Box::new(model))
     }
 
-    pub(crate) fn settings(preference: Preference, liveness: bool) -> Settings {
+    /// The longest a frame may wait before the stream counts as stale. Strict
+    /// stays tight. Balanced with a delay of 3 s or more allows 2 s, which
+    /// lets settled checks space out and saves power; it stays below the delay.
+    fn freshness(preference: Preference, absence: Duration) -> Duration {
+        Duration::from_millis(match preference {
+            Preference::Strict => 400,
+            Preference::Balanced if absence >= Duration::from_secs(3) => 2000,
+            Preference::Balanced => 1000,
+        })
+    }
+
+    /// Policy settings for a profile and the owner's lock delay, if chosen.
+    pub(crate) fn settings(
+        preference: Preference,
+        liveness: bool,
+        delay_ms: Option<u32>,
+    ) -> Settings {
         let ms = Duration::from_millis;
-        let (profile, freshness) = match preference {
-            Preference::Strict => (Profile::Strict, ms(400)),
+        let profile = match preference {
+            Preference::Strict => Profile::Strict,
             #[cfg(target_os = "macos")]
-            Preference::Balanced => (Profile::BalancedPeriodic, ms(1000)),
+            Preference::Balanced => Profile::BalancedPeriodic,
             #[cfg(windows)]
-            Preference::Balanced => (Profile::Balanced, ms(1000)),
+            Preference::Balanced => Profile::Balanced,
         };
+        let absence = delay_ms.map(|d| ms(d.into())).unwrap_or(profile.absence());
         Settings {
             profile,
+            absence,
             // Covers camera start-up and the first match after arming or unlock.
             startup: ms(10_000),
-            freshness,
+            freshness: freshness(preference, absence),
             // Default to lock until a verified shield configuration is attached.
             restore_after: None,
             bystander: ms(1000),
@@ -329,7 +347,7 @@ mod live {
                 true => Some(load_liveness(&runtime, &dir)?),
                 false => None,
             };
-            let settings = settings(preference, liveness.is_some());
+            let settings = settings(preference, liveness.is_some(), local.lock_delay_ms);
             #[cfg(target_os = "macos")]
             let (settings, shield) = {
                 let mut settings = settings;
@@ -942,9 +960,10 @@ mod live {
                 .name("facesentinel-inference".into())
                 .spawn(move || {
                     let mut frames = Live { stream, max_age };
-                    if let (Ok(mut engine), Some(mut cadence)) =
-                        (engine.lock(), Cadence::new(Rates::DEFAULT, freshness))
-                    {
+                    if let (Ok(mut engine), Some(mut cadence)) = (
+                        engine.lock(),
+                        Cadence::new(Rates::for_freshness(freshness), freshness),
+                    ) {
                         run(
                             &mut frames,
                             &mut engine,

@@ -9,7 +9,15 @@ pub enum Profile {
     /// Mac Balanced uses a camera-off interval between live, solo matches.
     BalancedPeriodic,
 }
+/// Shortest and longest lock delay the owner can choose.
+pub const MIN_ABSENCE: Time = Time::from_millis(500);
+pub const MAX_ABSENCE: Time = Time::from_secs(60);
+/// Lock delays offered in Settings, in milliseconds.
+pub const ABSENCE_CHOICES_MS: [u32; 9] =
+    [500, 1000, 1500, 3000, 5000, 10_000, 15_000, 30_000, 60_000];
+
 impl Profile {
+    /// The profile's default lock delay, used until the owner picks one.
     pub fn absence(self) -> Time {
         Time::from_millis(match self {
             Self::Strict => 500,
@@ -24,6 +32,10 @@ pub struct Settings {
     /// Set only after consent and configuring a shield adapter. None retains lock-only behavior.
     pub restore_after: Option<Time>,
     pub profile: Profile,
+    /// How long the owner may be out of view, or unverified, before a lock
+    /// is requested. Between `MIN_ABSENCE` and `MAX_ABSENCE`, and never
+    /// shorter than `freshness`.
+    pub absence: Time,
     pub startup: Time,
     pub freshness: Time,
     pub bystander: Time,
@@ -136,7 +148,8 @@ impl Policy {
             || times
                 .iter()
                 .any(|d| d.is_zero() || now.checked_add(*d).is_none())
-            || config.freshness > config.profile.absence()
+            || !(MIN_ABSENCE..=MAX_ABSENCE).contains(&config.absence)
+            || config.freshness > config.absence
             || (config.allow_unavailable_liveness && !cfg!(debug_assertions))
         {
             return None;
@@ -449,7 +462,7 @@ impl Policy {
             self.alone_since = None;
         }
         if o.identity != Identity::Owner || !o.quality_ok || liveness != Liveness::Live {
-            let expiry = captured.saturating_add(self.config.profile.absence());
+            let expiry = captured.saturating_add(self.config.absence);
             self.deadline = Some(self.deadline.map_or(expiry, |d| d.min(expiry)));
             self.status.state = State::Uncertain;
             return Effect::None;

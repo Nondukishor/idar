@@ -10,6 +10,7 @@ fn ms(v: u64) -> Time {
 fn settings() -> Settings {
     Settings {
         profile: Profile::Strict,
+        absence: Profile::Strict.absence(),
         startup: ms(800),
         freshness: ms(300),
         restore_after: Option::None,
@@ -81,6 +82,7 @@ fn alternating_failures_cannot_extend_deadline() {
         let mut p = Policy::start(
             Settings {
                 profile,
+                absence: profile.absence(),
                 ..settings()
             },
             Time::ZERO,
@@ -431,6 +433,7 @@ fn shield_policy() -> Policy {
     let mut p = Policy::start(
         Settings {
             profile: Profile::Balanced,
+            absence: Profile::Balanced.absence(),
             restore_after: Some(ms(200)),
             ..settings()
         },
@@ -609,6 +612,7 @@ fn periodic() -> Policy {
     Policy::start(
         Settings {
             profile: Profile::BalancedPeriodic,
+            absence: Profile::BalancedPeriodic.absence(),
             startup: ms(10000),
             freshness: ms(1000),
             restore_after: Some(ms(200)),
@@ -676,4 +680,42 @@ fn balanced_break_cannot_survive_session_changes_or_camera_failure() {
     assert_eq!(p.step(ms(8100), Tick), None);
     assert_eq!(p.step(ms(8200), Resume), RestartCapture);
     assert_eq!(p.step(ms(8210), CameraFailed), RequestLock);
+}
+
+#[test]
+fn owner_chosen_delay_is_bounded_and_honored() {
+    for absence in [ms(400), ms(60_001)] {
+        let config = Settings {
+            absence,
+            ..settings()
+        };
+        assert!(Policy::start(config, ms(0)).is_none());
+    }
+    // Freshness may never exceed the delay.
+    let stale = Settings {
+        absence: ms(500),
+        freshness: ms(600),
+        ..settings()
+    };
+    assert!(Policy::start(stale, ms(0)).is_none());
+
+    let mut p = Policy::start(
+        Settings {
+            absence: ms(3000),
+            ..settings()
+        },
+        ms(0),
+    )
+    .unwrap();
+    assert_eq!(p.step(ms(10), sample(10, owner())), None);
+    // The owner leaves at 100 ms; frames keep arriving with nobody in view.
+    for t in (100..3100).step_by(100) {
+        assert_eq!(
+            p.step(ms(t), sample(t, missing())),
+            None,
+            "locked early at {t} ms"
+        );
+    }
+    assert_eq!(p.step(ms(3100), sample(3100, missing())), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::OwnerMissing));
 }

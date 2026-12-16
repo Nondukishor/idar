@@ -52,6 +52,7 @@ fn start(fail: bool, startup: u64) -> (Worker, Receiver<Notice>) {
     let ms = Duration::from_millis;
     let settings = Settings {
         profile: Profile::Strict,
+        absence: Profile::Strict.absence(),
         startup: ms(startup),
         freshness: ms(200),
         restore_after: None,
@@ -158,6 +159,7 @@ fn failed_cover_requests_lock_through_dispatcher() {
         clock,
         Settings {
             profile: Profile::Balanced,
+            absence: Profile::Balanced.absence(),
             startup: ms(3000),
             freshness: ms(1000),
             restore_after: Some(ms(250)),
@@ -237,6 +239,7 @@ fn watchdog_locks_directly_when_policy_thread_panics() {
         clock,
         Settings {
             profile: Profile::Strict,
+            absence: Profile::Strict.absence(),
             startup: ms(20),
             freshness: ms(200),
             restore_after: None,
@@ -286,6 +289,7 @@ fn watchdog_locks_directly_when_policy_thread_hangs() {
         clock,
         Settings {
             profile: Profile::Strict,
+            absence: Profile::Strict.absence(),
             startup: ms(20),
             freshness: ms(200),
             restore_after: None,
@@ -424,6 +428,7 @@ fn mac_worker_resumes_shield_after_meeting_and_waits_for_live_owner() {
         clock,
         Settings {
             profile: Profile::Balanced,
+            absence: Profile::Balanced.absence(),
             startup: ms(3000),
             freshness: ms(1000),
             restore_after: Some(ms(100)),
@@ -552,6 +557,7 @@ fn mac_periodic_camera_break_survives_watchdog_and_restarts_without_frames() {
         clock,
         Settings {
             profile: Profile::BalancedPeriodic,
+            absence: Profile::BalancedPeriodic.absence(),
             startup: ms(10000),
             freshness: ms(1000),
             restore_after: None,

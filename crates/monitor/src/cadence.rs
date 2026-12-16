@@ -12,6 +12,9 @@ pub struct Rates {
     pub fast: Duration,
     /// Full interval after `settle` of continuous verification.
     pub relaxed: Duration,
+    /// Detection-only interval once relaxed. Absence or a second face still
+    /// escalates to a full pass on the next frame.
+    pub settled_detect: Duration,
     pub settle: Duration,
 }
 impl Rates {
@@ -20,8 +23,23 @@ impl Rates {
         detect: Duration::from_millis(100),
         fast: Duration::from_millis(100),
         relaxed: Duration::from_millis(200),
+        settled_detect: Duration::from_millis(100),
         settle: Duration::from_secs(2),
     };
+
+    /// The calmest rates the policy's freshness bound allows, to save power
+    /// while the owner is settled. Anything unsettled still runs at 10 Hz.
+    /// Full passes use three fifths of the half-freshness budget, leaving the
+    /// rest for inference latency; detection runs twice as often as that.
+    pub fn for_freshness(freshness: Duration) -> Self {
+        let fast = Self::DEFAULT.fast;
+        let relaxed = (freshness / 2 * 3 / 5).max(fast);
+        Self {
+            relaxed,
+            settled_detect: (relaxed / 2).max(Self::DEFAULT.detect),
+            ..Self::DEFAULT
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,6 +68,8 @@ impl Cadence {
         let valid = !rates.detect.is_zero()
             && !rates.settle.is_zero()
             && rates.detect <= rates.fast
+            && rates.detect <= rates.settled_detect
+            && rates.settled_detect <= rates.relaxed
             && rates.fast <= rates.relaxed
             && rates.relaxed <= budget;
         valid.then_some(Self {
@@ -74,10 +94,10 @@ impl Cadence {
         let relaxed = self
             .verified_since
             .is_some_and(|since| captured.saturating_sub(since) >= self.rates.settle);
-        let interval = if relaxed {
-            self.rates.relaxed
+        let (interval, detect) = if relaxed {
+            (self.rates.relaxed, self.rates.settled_detect)
         } else {
-            self.rates.fast
+            (self.rates.fast, self.rates.detect)
         };
         let due = |last: Option<Duration>, every: Duration| {
             last.is_none_or(|t| captured < t || captured - t >= every)
@@ -88,7 +108,7 @@ impl Cadence {
             self.last_detect = Some(captured);
             return Work::Full;
         }
-        if due(self.last_detect, self.rates.detect) {
+        if due(self.last_detect, detect) {
             self.last_detect = Some(captured);
             return Work::Detect;
         }
@@ -138,7 +158,69 @@ mod tests {
             detect: ms(detect),
             fast: ms(fast),
             relaxed: ms(relaxed),
+            settled_detect: ms(detect),
             settle: ms(1000),
+        }
+    }
+
+    #[test]
+    fn rates_follow_the_freshness_bound() {
+        let r = |f| Rates::for_freshness(ms(f));
+        // Strict, Balanced, and Balanced with a delay of 3 s or more.
+        assert_eq!((r(400).relaxed, r(400).settled_detect), (ms(120), ms(100)));
+        assert_eq!(
+            (r(1000).relaxed, r(1000).settled_detect),
+            (ms(300), ms(150))
+        );
+        assert_eq!(
+            (r(2000).relaxed, r(2000).settled_detect),
+            (ms(600), ms(300))
+        );
+        for f in [400, 1000, 2000] {
+            assert!(Cadence::new(r(f), ms(f)).is_some(), "{f}");
+            assert_eq!(r(f).fast, ms(100));
+            assert_eq!(r(f).detect, ms(100));
+        }
+    }
+
+    /// Model passes per second over ten settled seconds of 15 fps frames.
+    fn passes(rates: Rates, freshness: u64) -> (usize, usize) {
+        let mut c = Cadence::new(rates, ms(freshness)).unwrap();
+        let verified = status(State::Verified);
+        let (mut full, mut detect) = (0, 0);
+        for i in 0..150 {
+            match c.plan(Duration::from_micros(i * 66_667), &verified) {
+                Work::Full => full += 1,
+                Work::Detect => detect += 1,
+                Work::Skip => {}
+            }
+        }
+        (full, detect)
+    }
+
+    #[test]
+    fn settled_owner_uses_less_inference() {
+        let before = passes(Rates::DEFAULT, 1000);
+        let after = passes(Rates::for_freshness(ms(1000)), 1000);
+        let long = passes(Rates::for_freshness(ms(2000)), 2000);
+        // Full passes carry identity and liveness, the costly models.
+        assert!(after.0 * 4 <= before.0 * 3, "{before:?} {after:?}");
+        assert!(
+            after.0 + after.1 < before.0 + before.1,
+            "{before:?} {after:?}"
+        );
+        assert!(long.0 < after.0 && long.1 < after.1, "{after:?} {long:?}");
+    }
+
+    #[test]
+    fn unsettled_owner_keeps_the_fast_rate() {
+        for f in [1000, 2000] {
+            let mut c = Cadence::new(Rates::for_freshness(ms(f)), ms(f)).unwrap();
+            let s = status(State::Uncertain);
+            let full = (0..60)
+                .filter(|i| c.plan(ms(i * 50), &s) == Work::Full)
+                .count();
+            assert_eq!(full, 30);
         }
     }
 

@@ -118,6 +118,32 @@ it("keeps the current profile after authorization fails", async () => {
 			?.getAttribute("aria-pressed"),
 	).toBe("true");
 });
+it("lets the owner choose a lock delay and return to the default", async () => {
+	let lockDelayMs: number | null = null;
+	ipc.mockImplementation(
+		async (name: string, args?: { delayMs: number | null }) => {
+			if (name === "set_lock_delay") lockDelayMs = args?.delayMs ?? null;
+			return name === "get_status"
+				? { ...base, local: { ...base.local, lockDelayMs } }
+				: null;
+		},
+	);
+	render(<App />);
+	await screen.findByText("Protection is off");
+	fireEvent.click(button("Settings"));
+	const radio = (name: string) => screen.getByRole("radio", { name });
+	expect((radio("1.5 s, profile default") as HTMLInputElement).checked).toBe(
+		true,
+	);
+	fireEvent.click(radio("10 s"));
+	await screen.findByText(/Lock delay set to 10 s/);
+	expect(ipc).toHaveBeenCalledWith("set_lock_delay", { delayMs: 10_000 });
+	expect((radio("10 s") as HTMLInputElement).checked).toBe(true);
+	// Picking the profile default stores no choice, so it follows the profile.
+	fireEvent.click(radio("1.5 s, profile default"));
+	await screen.findByText(/Lock delay set to 1.5 s/);
+	expect(ipc).toHaveBeenCalledWith("set_lock_delay", { delayMs: null });
+});
 it("does not offer Windows actions on unsupported hosts", async () => {
 	ipc.mockResolvedValue({ ...base, windows: false, startup: null });
 	render(<App />);
@@ -709,7 +735,7 @@ it("explains camera breaks and shows the next Balanced check", async () => {
 	});
 	render(<App />);
 	await screen.findByText(/Next camera check in 4 s/);
-	expect(screen.getByText("Balanced · 5 s breaks")).toBeTruthy();
+	expect(screen.getByText("Balanced · 1.5 s · 5 s breaks")).toBeTruthy();
 	fireEvent.click(button("Settings"));
 	expect(screen.getByText(/Continuous camera checks/)).toBeTruthy();
 	expect(screen.getByText(/5 seconds plus camera startup time/)).toBeTruthy();

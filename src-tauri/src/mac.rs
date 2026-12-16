@@ -151,7 +151,7 @@ mod tests {
             confirm_ms: 550,
             restore_ms: 850,
         };
-        let mut config = monitor::settings(Profile::Balanced, true);
+        let mut config = monitor::settings(Profile::Balanced, true, None);
         assert!(configure_shield(&mut config, prefs.clone(), true, false).is_err());
         assert!(
             configure_shield(&mut config, ShieldPrefs::default(), true, false)
@@ -159,7 +159,7 @@ mod tests {
                 .is_none()
         );
         assert!(config.restore_after.is_none());
-        let mut strict = monitor::settings(Profile::Strict, true);
+        let mut strict = monitor::settings(Profile::Strict, true, None);
         assert!(
             configure_shield(&mut strict, prefs.clone(), false, true)
                 .unwrap()

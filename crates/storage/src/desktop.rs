@@ -24,6 +24,7 @@ pub enum Code {
     ConsentGranted,
     ConsentRevoked,
     ProfileChanged,
+    LockDelayChanged,
     StartupEnabled,
     StartupDisabled,
     Simulation,
@@ -143,6 +144,9 @@ pub struct Snapshot {
     version: u8,
     pub consent: bool,
     pub profile: Profile,
+    /// The owner's lock delay. None uses the profile's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_delay_ms: Option<u32>,
     pub retention_days: u16,
     pub events: Vec<Entry>,
 }
@@ -157,6 +161,7 @@ impl Default for Snapshot {
             protection: None,
             consent: false,
             profile: Profile::default(),
+            lock_delay_ms: None,
             retention_days: 30,
             events: Vec::new(),
         }
@@ -168,6 +173,8 @@ pub enum Change {
     Camera(String),
     Consent(bool),
     Profile(Profile),
+    /// A delay from `ABSENCE_CHOICES_MS`, or None for the profile default.
+    LockDelay(Option<u32>),
     Shield(ShieldPrefs),
     Retention(u16),
     Clear,
@@ -217,6 +224,13 @@ impl Snapshot {
             Change::Profile(profile) => {
                 self.profile = profile;
                 Code::ProfileChanged
+            }
+            Change::LockDelay(delay) => {
+                if delay.is_some_and(|d| !fs_security::policy::ABSENCE_CHOICES_MS.contains(&d)) {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                self.lock_delay_ms = delay;
+                Code::LockDelayChanged
             }
             Change::Retention(days) if (1..=365).contains(&days) => {
                 self.retention_days = days;
@@ -408,6 +422,26 @@ mod tests {
             !std::fs::read_to_string(reopened.export().unwrap())
                 .unwrap()
                 .contains("private-device")
+        );
+    }
+    #[test]
+    fn lock_delay_accepts_offered_choices_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || DesktopStore::open(dir.path().into()).unwrap();
+        let mut db = open();
+        assert!(db.update(Change::LockDelay(Some(2500))).is_err());
+        assert!(db.update(Change::LockDelay(Some(0))).is_err());
+        db.update(Change::LockDelay(Some(10_000))).unwrap();
+        assert_eq!(open().snapshot().unwrap().lock_delay_ms, Some(10_000));
+        db.update(Change::LockDelay(None)).unwrap();
+        let s = open().snapshot().unwrap();
+        assert_eq!(s.lock_delay_ms, None);
+        assert_eq!(
+            s.events
+                .iter()
+                .filter(|e| e.code == Code::LockDelayChanged)
+                .count(),
+            2
         );
     }
     #[test]

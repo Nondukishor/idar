@@ -102,6 +102,7 @@ fn main() {
         "simulate_shield",
         "set_consent",
         "set_profile",
+        "set_lock_delay",
         "set_startup",
         "set_retention",
         "clear_activity",

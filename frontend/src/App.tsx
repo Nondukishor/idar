@@ -58,6 +58,9 @@ const pages = {
 };
 type Page = keyof typeof pages;
 const links = Object.keys(pages) as Page[];
+/** Lock delays offered in Settings; the backend accepts only these. */
+const DELAYS = [500, 1000, 1500, 3000, 5000, 10_000, 15_000, 30_000, 60_000];
+const seconds = (ms: number) => (ms < 60_000 ? `${ms / 1000} s` : "1 min");
 const fmt = new Intl.DateTimeFormat(undefined, {
 	dateStyle: "medium",
 	timeStyle: "short",
@@ -303,6 +306,16 @@ export function App() {
 		run(async () => {
 			await execute("resume_monitoring", undefined);
 			return "Monitoring resumed. Face the camera to verify.";
+		});
+	const defaultDelay = strict ? 500 : 1500;
+	const delay = local?.lockDelayMs ?? defaultDelay;
+	const changeDelay = (ms: number) =>
+		run(async () => {
+			// The profile default is stored as no choice, so it follows the profile.
+			await execute("set_lock_delay", {
+				delayMs: ms === defaultDelay ? null : ms,
+			});
+			return `Lock delay set to ${seconds(ms)}. It applies the next time protection starts.`;
 		});
 	const changeProfile = (profile: Profile) =>
 		run(async () => {
@@ -575,11 +588,8 @@ export function App() {
 											<span>
 												Absence profile
 												<strong>
-													{strict
-														? "Strict · 0.5 s"
-														: mac
-															? "Balanced · 5 s breaks"
-															: "Balanced · 1.5 s"}
+													{strict ? "Strict" : "Balanced"} · {seconds(delay)}
+													{!strict && mac && " · 5 s breaks"}
 												</strong>
 											</span>
 											<ChevronRight />
@@ -800,8 +810,8 @@ export function App() {
 												>
 													<strong>
 														{profile === "strict"
-															? "Strict · 0.5 seconds"
-															: "Balanced · 1.5 seconds"}
+															? "Strict · default 0.5 s"
+															: "Balanced · default 1.5 s"}
 													</strong>
 													{profile === "strict"
 														? mac
@@ -813,17 +823,46 @@ export function App() {
 												</button>
 											))}
 										</div>
-										{mac && (
+										<h3 id="delay-title">Lock delay</h3>
+										<p>
+											How long you can be out of view before IDAR locks. Longer
+											delays let IDAR check less often and use less battery, but
+											leave your computer open for longer after you walk away.
+										</p>
+										<fieldset
+											className="delays"
+											aria-labelledby="delay-title"
+											disabled={!(windows || mac) || busy || armed}
+										>
+											{DELAYS.map((ms) => (
+												<label key={ms}>
+													<input
+														type="radio"
+														name="lock-delay"
+														aria-label={
+															ms === defaultDelay
+																? `${seconds(ms)}, profile default`
+																: seconds(ms)
+														}
+														checked={delay === ms}
+														onChange={() => changeDelay(ms)}
+													/>
+													{seconds(ms)}
+													{ms === defaultDelay && <small>default</small>}
+												</label>
+											))}
+										</fieldset>
+										{mac && !strict && (
 											<p>
-												Balanced waits 1.5 seconds after detecting absence. If
-												you leave during a break, detection can take another 5
-												seconds plus camera startup time. Checks stay continuous
-												during meetings and while apps are hidden.
+												Balanced waits {seconds(delay)} after detecting absence.
+												If you leave during a break, detection can take another
+												5 seconds plus camera startup time. Checks stay
+												continuous during meetings and while apps are hidden.
 											</p>
 										)}
 										<small>
-											Changing the profile or startup setting requires{" "}
-											{verifier} verification.
+											Changing the profile, lock delay or startup setting
+											requires {verifier} verification.
 										</small>
 									</section>
 									<section className="card">

@@ -14,6 +14,7 @@
   "allow-simulate-shield",
   "allow-set-consent",
   "allow-set-profile",
+  "allow-set-lock-delay",
   "allow-set-startup",
   "allow-set-retention",
   "allow-clear-activity",

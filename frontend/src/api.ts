@@ -15,6 +15,7 @@ export const labels = {
 	consentGranted: "Camera consent recorded",
 	consentRevoked: "Camera consent withdrawn",
 	profileChanged: "Absence profile changed",
+	lockDelayChanged: "Lock delay changed",
 	startupEnabled: "Launch at sign-in enabled",
 	startupDisabled: "Launch at sign-in disabled",
 	simulation: "Lock simulation passed",
@@ -79,6 +80,8 @@ export type Status = {
 		shield: ShieldPrefs;
 		consent: boolean;
 		profile: Profile;
+		/** The owner's lock delay; absent means the profile default. */
+		lockDelayMs?: number | null;
 		retentionDays: number;
 		events: Entry[];
 		protection?: { dryRun: boolean } | null;
@@ -126,6 +129,7 @@ type Commands = {
 	simulate_shield: undefined;
 	set_consent: { enabled: boolean };
 	set_profile: { profile: Profile };
+	set_lock_delay: { delayMs: number | null };
 	set_startup: { enabled: boolean };
 	set_retention: { days: number };
 	simulate: undefined;

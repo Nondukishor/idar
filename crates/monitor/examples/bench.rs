@@ -35,6 +35,7 @@ fn settings(profile: Profile) -> Settings {
     let ms = Duration::from_millis;
     Settings {
         profile,
+        absence: profile.absence(),
         startup: ms(3000),
         freshness: ms(400),
         restore_after: None,
