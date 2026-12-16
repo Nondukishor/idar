@@ -24,6 +24,7 @@
   "allow-lock-now",
   "allow-reopen-after-accessibility",
   "allow-open-updates",
+  "allow-annual-plan",
   "allow-enrollment-status",
   "allow-begin-enrollment",
   "allow-start-enrollment-scan",

@@ -632,3 +632,11 @@ An interactive Mac lock permission request now offers Quit & Reopen.
 The popup rechecks access on focus and can be dismissed. The native restart
 command requires idle protection and enrollment. Automatic startup remains
 silent. Dashboard and native command tests passed. Live TCC testing remains open.
+
+## 2026-12-16 · IDAR Annual
+
+Added Store-only native StoreKit 2 integration and a free setup and dry-run path.
+The requested US price is $5.00 per year with automatic renewal. Apple supplies
+localized prices. The Store-native test suite and mocked dashboard tests passed.
+No App Store Connect product was created and no purchase or submission occurred.
+Signed sandbox testing, paid agreements and release prerequisites remain open.

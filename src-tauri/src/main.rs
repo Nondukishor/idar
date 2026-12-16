@@ -11,6 +11,33 @@ mod monitor;
 #[cfg(any(windows, target_os = "macos"))]
 mod platform;
 mod shield;
+#[cfg(idar_store)]
+mod subscription;
+
+#[tauri::command]
+async fn annual_plan(app: AppHandle, action: String) -> Reply<String> {
+    #[cfg(idar_store)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        let url = match action.as_str() {
+            "terms" => "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+            "manage" => "https://apps.apple.com/account/subscriptions",
+            "price" | "purchase" | "restore" | "access" => {
+                return subscription::request(&action).await;
+            }
+            _ => return Err("Unknown subscription action."),
+        };
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|_| "Could not open Apple’s website.")?;
+        Ok(String::new())
+    }
+    #[cfg(not(idar_store))]
+    {
+        let _ = (app, action);
+        Err("Subscriptions require the Mac App Store build.")
+    }
+}
 
 use fs_platform::Operation;
 use fs_storage::desktop::{Change, Code, DesktopStore, Profile, Snapshot};
@@ -572,6 +599,7 @@ fn main() {
             lock_now,
             reopen_after_accessibility,
             open_updates,
+            annual_plan,
             arm,
             disarm,
             resume_monitoring,
@@ -583,6 +611,10 @@ fn main() {
             delete_enrollment
         ])
         .setup(|app| {
+            #[cfg(idar_store)]
+            unsafe {
+                subscription::idar_listen()
+            };
             let store = DesktopStore::open(app.path().app_local_data_dir()?).ok();
             app.manage(Mutex::new(store));
             let item =

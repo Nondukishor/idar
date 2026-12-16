@@ -83,3 +83,35 @@ before enabling protection. Real lock requests use Accessibility permission
 and the system shortcut. Save work before stepping away. Unlock normally
 with macOS. Closing the window leaves the menu bar app running. Turn off
 protection, delete enrollment in Setup and withdraw consent after testing.
+
+## IDAR Annual
+
+1. In App Store Connect → Business, the Account Holder must accept the Paid
+   Apps Agreement and complete banking and tax setup. Set the app itself
+   to Free. Confirm the explicit App ID supports In-App Purchase.
+2. Under Apps → IDAR → Monetization → Subscriptions, create the group
+   **IDAR Protection**. Add the auto-renewable **IDAR Annual** product
+   with the exact identifier `dev.facesentinel.desktop.pro.annual`
+   and duration **1 year**. Check the identifier before saving.
+3. Set the US storefront price to **US$5.00 per year**. If unavailable,
+   pause for owner approval before choosing another price. Review Apple's
+   suggested regional prices and availability. No introductory offer.
+4. Localize the group and product. Suggested English description is
+   “Automatic screen locking and app hiding in Balanced mode.”
+   Include a subscription review screenshot, the live privacy URL and
+   [Apple standard EULA](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)
+   in the listing. Republish the updated privacy and support pages.
+5. Test the signed Store build with a sandbox Apple Account. Confirm
+   localized price, pending approval, cancellation, purchase, restore,
+   renewal, grace period, refund, expiration, offline launch and account
+   changes. Verify setup and dry run stay free. Verify both automatic
+   startup and manual activation require current verified access.
+   Existing protection continues until stopped to avoid silently removing
+   protection mid-session. A purchase never arms the camera by itself.
+6. Attach the first subscription to the app version for review. Explain
+   in Review Notes that the purchase controls are in Overview. Test
+   Sandbox transactions before submission. Direct DMG builds bypass
+   StoreKit and must remain private if the features are to be paid only.
+
+See [Apple subscription setup](https://developer.apple.com/app-store/subscriptions/)
+and [subscription pricing](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions/).

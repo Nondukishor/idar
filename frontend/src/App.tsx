@@ -1,3 +1,4 @@
+import { AnnualPlan } from "./AnnualPlan";
 import { CameraChoice } from "./CameraChoice";
 import { ShieldSettings } from "./ShieldSettings";
 import { Enrollment } from "./Enrollment";
@@ -404,7 +405,7 @@ export function App() {
 					</h1>
 					<span className="local">
 						<CloudOff />
-						Offline only
+						{status?.store ? "On-device face checks" : "Offline only"}
 					</span>
 					{(windows || mac) && (
 						<button
@@ -568,6 +569,7 @@ export function App() {
 											</div>
 										</div>
 									</section>
+									{status.store && <AnnualPlan armed={armed} />}
 									<div className="metrics">
 										<button type="button" onClick={() => navigate("Setup")}>
 											<span className="glyph">
@@ -1148,7 +1150,9 @@ export function App() {
 										<div>
 											<dt>Network</dt>
 											<dd>
-												Offline only. IDAR never connects to the internet.
+												{status.store
+													? "Face checks stay on this Mac. Apple handles subscription checks and purchases."
+													: "Offline only. IDAR never connects to the internet."}
 											</dd>
 										</div>
 										<div>

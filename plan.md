@@ -338,3 +338,8 @@ The [Mac App Store](docs/mac-store.md) is the selected release channel.
 - [ ] Test signed clean install, upgrade, rollback and uninstall with login item and data deletion. Record the final signed hash, versions, hardware, results and defects using the [release protocol](docs/mac-distribution.md).
 
 **Exit criterion.** Resume other platforms only when macOS features work end to end and the above checks have recorded passing evidence. Keep camera access, real locks and app hiding opt-in. Use synthetic fixtures in CI.
+
+### Mac App Store billing
+
+- [x] Add StoreKit 2 for IDAR Annual, localized pricing, purchase, restore and management. Check access before real protection starts. Keep setup and dry runs free.
+- [ ] [Configure IDAR Annual](docs/mac-store.md#idar-annual) at US$5.00 per year, test signed transactions and publish updated disclosures before review.

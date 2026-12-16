@@ -791,3 +791,29 @@ it("allows continuing when Accessibility takes effect on return", async () => {
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(ipc.mock.calls.every(([cmd]) => cmd === "get_status")).toBe(true);
 });
+
+it("shows the StoreKit annual price and handles pending purchases and restore", async () => {
+	let active = false;
+	ipc.mockImplementation(async (cmd, args) => {
+		if (cmd === "get_status") return { ...mac, store: true };
+		const { action } = args as { action: string };
+		if (action === "price") return "US$5.00";
+		if (action === "purchase") return "pending";
+		if (action === "restore") active = true;
+		return active ? "active" : "inactive";
+	});
+	render(<App />);
+	fireEvent.click(await screen.findByText("Subscribe · US$5.00 / year"));
+	await screen.findByText(/Purchase pending/);
+	expect(screen.queryByText("IDAR Annual · Active")).toBeNull();
+	fireEvent.click(button("Restore purchases"));
+	await screen.findByText("IDAR Annual · Active");
+	expect(ipc.mock.calls.some(([cmd]) => cmd === "arm")).toBe(false);
+});
+it("does not offer a subscription outside the Store", async () => {
+	ipc.mockResolvedValue({ ...mac, store: false });
+	render(<App />);
+	await screen.findByText("Protection is off");
+	expect(screen.queryByText("IDAR Annual")).toBeNull();
+	expect(ipc.mock.calls.some(([cmd]) => cmd === "annual_plan")).toBe(false);
+});

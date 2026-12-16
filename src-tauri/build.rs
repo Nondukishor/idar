@@ -88,9 +88,46 @@ fn mac_profile() {
     .unwrap();
 }
 
+fn compile_storekit() {
+    use std::{env, path::PathBuf, process::Command};
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        _ => panic!("Unsupported Mac architecture"),
+    };
+    println!("cargo:rerun-if-changed=Annual.swift");
+    let status = Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-target",
+            &format!("{arch}-apple-macosx13.0"),
+            "-O",
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "Annual.swift",
+            "-o",
+        ])
+        .arg(output.join("libAnnual.a"))
+        .status()
+        .expect("Swift compiler required");
+    assert!(status.success(), "StoreKit compilation failed");
+    println!("cargo:rustc-cfg=idar_store");
+    println!("cargo:rustc-link-search=native={}", output.display());
+    println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=Annual");
+    println!("cargo:rustc-link-lib=framework=StoreKit");
+}
+
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(idar_store)");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         mac_profile();
+        if std::env::var("FS_MAC_STORE").as_deref() == Ok("1") {
+            compile_storekit();
+        }
     }
     let manifest = tauri_build::AppManifest::new().commands(&[
         "get_status",
@@ -112,6 +149,7 @@ fn main() {
         "lock_now",
         "reopen_after_accessibility",
         "open_updates",
+        "annual_plan",
         "enrollment_status",
         "begin_enrollment",
         "start_enrollment_scan",

@@ -312,6 +312,12 @@ mod live {
         if !missing(&app).is_empty() {
             return Err("Model files are missing. See Setup › Enrollment.");
         }
+        #[cfg(idar_store)]
+        if !dry_run && crate::subscription::request("access").await? != "active" {
+            return Err(
+                "IDAR Annual is required for automatic protection. Subscribe or restore purchases in Overview, or use dry run.",
+            );
+        }
         let dir = model_dir(&app).ok_or("The app data folder is unavailable.")?;
         // Refuse before any permission prompt, not after the camera opens.
         if !liveness_installed(&dir)? && !cfg!(debug_assertions) {
