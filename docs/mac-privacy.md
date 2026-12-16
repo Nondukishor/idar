@@ -18,6 +18,11 @@ Dry run simulates automatic locks and hiding. Check Diagnostics for the
 active mode. Real locking uses Accessibility access and the system lock
 shortcut. Unlock through macOS. Camera failures can trigger a lock.
 Closing the dashboard leaves monitoring running in the menu bar.
+On Mac, Balanced switches off the camera for five seconds after a live
+match with you alone. The next check can take five seconds plus camera
+startup time. The 1.5 second absence timer starts on detection.
+Use Strict for continuous capture. Meetings, uncertainty and active
+shielding keep the camera running in Balanced mode.
 
 ## Removal
 

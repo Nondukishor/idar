@@ -103,16 +103,24 @@ choose **Verify and save** and verify again. **Replace enrollment** and
 ## Live protection
 
 1. Enroll as above, then open **Overview** and choose **Turn on
-   protection**. Leave **Dry run** unticked for a real lock. The first
-   time, macOS asks you to allow FaceSentinel under Privacy & Security ›
-   Accessibility. Allow it, then choose **Turn on protection** again. The
+   protection**. Leave **Dry run** unticked for a real lock. If access is
+   missing, FaceSentinel requests permission and opens System Settings
+   at Privacy & Security › Accessibility. Enable FaceSentinel, then
+   choose **Turn on protection** again. An automatic launch will
+   wait for **Try again** before opening Settings. The
    app checks the models, reads your enrollment from the keychain (macOS
    may ask to allow this for an unsigned build) and starts the camera.
 2. The headline follows the policy: *Looking for you*, *Protection is
    on*, *Not sure it's you*. **Last verification** shows when you were last
    matched. The tray shows the same state.
-3. Step away. After the absence window (0.5 s Strict, 1.5 s Balanced)
-   your Mac locks and the camera stops. Sign in as usual; FaceSentinel
+3. Strict keeps capture continuous and requests a lock after 0.5 s
+   of detected absence. Balanced stops capture for five seconds after
+   each live owner match with no other face present. The dashboard and
+   tray count down to the next check. Someone can use the Mac during
+   this gap. Detection can take up to five extra seconds plus camera
+   startup time, followed by the 1.5 s absence window. Monitoring stays
+   continuous during uncertainty, meetings and active shielding.
+   After a confirmed lock the camera stays off. Sign in as usual. FaceSentinel
    starts the camera again and must recognise you within 10 seconds.
    Sleep and wake are handled the same way. In dry run, the dashboard
    instead shows *Would have locked* and **Resume monitoring** starts

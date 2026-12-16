@@ -376,7 +376,7 @@ fn request_lock(app: &AppHandle) -> Reply<()> {
 #[cfg(target_os = "macos")]
 fn request_lock(app: &AppHandle) -> Reply<()> {
     use fs_platform::{MacLocker, ScreenLocker};
-    platform::lock_access()?;
+    platform::lock_access(true)?;
     let result = MacLocker.request_lock();
     let code = if result.is_ok() {
         Code::LockSubmitted

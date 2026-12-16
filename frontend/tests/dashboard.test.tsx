@@ -681,3 +681,18 @@ it("shows pending Mac approval separately from active startup", async () => {
 	screen.getByText(/Approve FaceSentinel in System Settings/);
 	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
 });
+
+it("explains camera breaks and shows the next Balanced check", async () => {
+	const status = live("verified");
+	ipc.mockResolvedValue({
+		...status,
+		cameraActive: false,
+		monitor: { ...status.monitor, camera: false, nextCheckSeconds: 4 },
+	});
+	render(<App />);
+	await screen.findByText(/Next camera check in 4 s/);
+	expect(screen.getByText("Balanced · 5 s breaks")).toBeTruthy();
+	fireEvent.click(button("Settings"));
+	expect(screen.getByText(/Continuous camera checks/)).toBeTruthy();
+	expect(screen.getByText(/5 seconds plus camera startup time/)).toBeTruthy();
+});

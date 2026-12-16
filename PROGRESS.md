@@ -593,3 +593,18 @@ policy because a hardened ad-hoc probe could not load the pinned runtime.
 Developer ID signing remains separate. Manual and automatic locking
 recheck permission after the prompt. Diagnostics reports the native
 post-event check and refreshes on focus. No real lock was requested.
+
+## macOS Balanced camera breaks and Accessibility navigation
+
+Balanced now stops capture after a fresh, live, solo owner match and
+schedules another check five seconds later. The tray and dashboard show
+the next check. The 1.5 s absence interval starts on detection. Strict
+remains continuous. Meetings, shielding and uncertainty retain active
+checks. Explicit protection and manual lock requests open Accessibility
+when permission is missing. Login restore and dry runs avoid navigation.
+
+All-feature workspace tests passed (110 passed, 4 ignored), including
+a five-second worker and watchdog test. The 32 dashboard tests, three
+manifest tests, Clippy, lint and type checks passed. Physical camera
+restart cost, battery impact and a fresh-user permission flow still
+need device acceptance. No real camera, lock or permission was changed.

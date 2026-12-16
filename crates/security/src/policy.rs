@@ -6,12 +6,14 @@ use std::time::Duration as Time;
 pub enum Profile {
     Strict,
     Balanced,
+    /// Mac Balanced uses a camera-off interval between live, solo matches.
+    BalancedPeriodic,
 }
 impl Profile {
     pub fn absence(self) -> Time {
         Time::from_millis(match self {
             Self::Strict => 500,
-            Self::Balanced => 1500,
+            Self::Balanced | Self::BalancedPeriodic => 1500,
         })
     }
 }
@@ -92,6 +94,7 @@ pub struct Status {
     pub last_failure: Option<Reason>,
     pub attempts: u8,
     pub pause_until: Option<Time>,
+    pub next_check: Option<Time>,
     pub meeting_until: Option<Time>,
     pub covered: bool,
 }
@@ -146,6 +149,7 @@ impl Policy {
                 last_failure: None,
                 attempts: 0,
                 pause_until: None,
+                next_check: None,
                 meeting_until: None,
                 covered: false,
             },
@@ -173,6 +177,7 @@ impl Policy {
             self.watchdog,
             self.bystander,
             self.status.meeting_until,
+            self.status.next_check,
         ]
         .into_iter()
         .flatten()
@@ -184,6 +189,7 @@ impl Policy {
         self.deadline = None;
         self.last = None;
         self.status.pause_until = None;
+        self.status.next_check = None;
         self.status.meeting_until = None;
         self.alone_since = None;
     }
@@ -195,6 +201,7 @@ impl Policy {
             last_failure: None,
             attempts: 0,
             pause_until: None,
+            next_check: None,
             meeting_until: None,
             covered: self.status.covered,
         };
@@ -292,6 +299,24 @@ impl Policy {
             }
             return Effect::None;
         }
+        if let Some(due) = self.status.next_check {
+            // StopCapture is asynchronous. Queued frames from the old session
+            // cannot verify the owner again or extend this interval.
+            if matches!(event, Event::SessionUnlocked) {
+                return self.restart();
+            }
+            if !matches!(
+                event,
+                Event::Suspend | Event::CameraFailed | Event::InferenceFailed
+            ) {
+                if now >= due {
+                    return self.restart();
+                }
+                if matches!(event, Event::Sample { .. }) {
+                    return Effect::None;
+                }
+            }
+        }
         // Deadlines take precedence over a late positive match or pause.
         if self.status.meeting_until.is_some_and(|d| now >= d) || matches!(event, Event::EndMeeting)
         {
@@ -317,8 +342,13 @@ impl Policy {
                     && !duration.is_zero()
                     && duration <= MAX_MEETING =>
             {
+                let action = if self.status.next_check.is_some() {
+                    self.restart()
+                } else {
+                    Effect::None
+                };
                 self.status.meeting_until = now.checked_add(duration);
-                Effect::None
+                action
             }
             Event::Suspend => {
                 self.suspended = true;
@@ -368,7 +398,10 @@ impl Policy {
     }
 
     fn supports_cover(&self) -> bool {
-        matches!(self.config.profile, Profile::Balanced) && self.config.restore_after.is_some()
+        matches!(
+            self.config.profile,
+            Profile::Balanced | Profile::BalancedPeriodic
+        ) && self.config.restore_after.is_some()
     }
     fn sample(&mut self, captured: Time, sequence: u64, o: Observation) -> Effect {
         match o.health {
@@ -397,6 +430,7 @@ impl Policy {
         if liveness == Liveness::Spoof {
             return self.lock(Reason::Spoof);
         }
+        let confirmed_live = liveness == Liveness::Live;
         let liveness = match liveness {
             Liveness::Unavailable if self.config.allow_unavailable_liveness => Liveness::Live,
             other => other,
@@ -443,6 +477,15 @@ impl Policy {
             }
         } else {
             self.status.state = State::Verified;
+            if matches!(self.config.profile, Profile::BalancedPeriodic)
+                && confirmed_live
+                && o.additional_faces == 0
+                && self.status.meeting_until.is_none()
+            {
+                self.watchdog = None;
+                self.status.next_check = Some(self.now.saturating_add(Time::from_secs(5)));
+                return Effect::StopCapture;
+            }
             if o.additional_faces > 0 && self.status.meeting_until.is_none() {
                 self.bystander
                     .get_or_insert(captured.saturating_add(self.config.bystander));

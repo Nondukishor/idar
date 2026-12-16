@@ -32,6 +32,7 @@ pub struct View {
     last_owner_ms: Option<u64>,
     /// Seconds left while paused.
     pause_seconds: Option<u64>,
+    next_check_seconds: Option<u64>,
 }
 #[cfg(not(target_os = "macos"))]
 impl View {
@@ -227,6 +228,9 @@ mod live {
         let ms = Duration::from_millis;
         let (profile, freshness) = match preference {
             Preference::Strict => (Profile::Strict, ms(400)),
+            #[cfg(target_os = "macos")]
+            Preference::Balanced => (Profile::BalancedPeriodic, ms(1000)),
+            #[cfg(windows)]
             Preference::Balanced => (Profile::Balanced, ms(1000)),
         };
         Settings {
@@ -263,6 +267,16 @@ mod live {
         preference: Preference,
         dry_run: bool,
     ) -> Reply<()> {
+        start_monitoring(app, consent, preference, dry_run, true).await
+    }
+
+    async fn start_monitoring(
+        app: AppHandle,
+        consent: bool,
+        preference: Preference,
+        dry_run: bool,
+        _interactive: bool,
+    ) -> Reply<()> {
         #[cfg(target_os = "macos")]
         let _guard = crate::mac::idle(&app)?;
         #[cfg(target_os = "macos")]
@@ -284,6 +298,10 @@ mod live {
         // Refuse before any permission prompt, not after the camera opens.
         if !liveness_installed(&dir)? && !cfg!(debug_assertions) {
             return Err(NO_LIVENESS);
+        }
+        #[cfg(target_os = "macos")]
+        if !dry_run {
+            platform::lock_access(_interactive)?;
         }
         let vault = platform::vault(&app)?;
         #[cfg(target_os="macos")]
@@ -323,6 +341,7 @@ mod live {
             };
             #[cfg(windows)]
             let shield = None;
+            #[cfg(windows)]
             if !dry_run {
                 platform::lock_access()?;
             }
@@ -460,11 +479,12 @@ mod live {
         let Some(remembered) = local.protection else {
             return;
         };
-        if let Err(e) = arm(
+        if let Err(e) = start_monitoring(
             app.clone(),
             local.consent,
             local.profile,
             remembered.dry_run,
+            false,
         )
         .await
         {
@@ -659,6 +679,9 @@ mod live {
                 .owner
                 .last()
                 .map(|t| now.saturating_sub(t).as_millis() as u64),
+            next_check_seconds: status
+                .next_check
+                .map(|due| due.saturating_sub(now).as_secs_f64().ceil() as u64),
             pause_seconds: status
                 .pause_remaining(now)
                 .map(|d| d.as_secs_f64().ceil() as u64),
@@ -831,6 +854,11 @@ mod live {
                 .pause_remaining(self.origin.elapsed())
                 .or_else(|| {
                     status
+                        .next_check
+                        .map(|end| end.saturating_sub(self.origin.elapsed()))
+                })
+                .or_else(|| {
+                    status
                         .meeting_until
                         .map(|end| end.saturating_sub(self.origin.elapsed()))
                 })
@@ -848,6 +876,13 @@ mod live {
             #[cfg(windows)]
             let label = tray_text(state);
             match left {
+                Some(seconds) if status.next_check.is_some() => {
+                    crate::Tray::show(
+                        &self.app,
+                        &format!("{label} · Next check in {seconds}s"),
+                        None,
+                    );
+                }
                 Some(seconds) if status.meeting_until.is_some() => {
                     let time = clock(seconds);
                     crate::Tray::show(

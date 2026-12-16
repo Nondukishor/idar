@@ -30,17 +30,69 @@ mod mac {
     pub fn lock() -> Result<(), PlatformError> {
         MacLocker.request_lock()
     }
-    /// Locking posts a keyboard shortcut, which needs Accessibility access.
-    pub fn lock_access() -> Result<(), &'static str> {
-        if macos_session::can_lock()
-            || macos_session::request_lock_access()
-            || macos_session::can_lock()
-        {
+    /// Only explicit user actions may bring System Settings to the front.
+    pub fn lock_access(interactive: bool) -> Result<(), &'static str> {
+        ensure_access(
+            interactive,
+            macos_session::can_lock,
+            macos_session::request_lock_access,
+            || {
+                std::process::Command::new("/usr/bin/open")
+                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                .status().is_ok_and(|status| status.success())
+            },
+        )
+    }
+
+    fn ensure_access(
+        interactive: bool,
+        allowed: impl Fn() -> bool,
+        request: impl FnOnce() -> bool,
+        open: impl FnOnce() -> bool,
+    ) -> Result<(), &'static str> {
+        if allowed() {
             return Ok(());
         }
-        Err(
-            "macOS has not granted lock access to this copy of FaceSentinel. In System Settings › Privacy & Security › Accessibility, remove the old entry and add FaceSentinel from Applications. Quit and reopen FaceSentinel, then check Diagnostics before trying again.",
-        )
+        if !interactive {
+            return Err("Lock access is missing. Choose Try again to open Accessibility settings.");
+        }
+        if request() || allowed() {
+            return Ok(());
+        }
+        if open() {
+            Err("Enable FaceSentinel in Accessibility, then return here and try again.")
+        } else {
+            Err(
+                "Open System Settings › Privacy & Security › Accessibility and enable FaceSentinel, then try again.",
+            )
+        }
+    }
+
+    #[test]
+    fn accessibility_navigation_only_for_interactive_denial() {
+        let unexpected = || -> bool { panic!("unexpected permission side effect") };
+        assert!(ensure_access(false, || false, unexpected, unexpected).is_err());
+        assert!(ensure_access(true, || true, unexpected, unexpected).is_ok());
+        assert!(ensure_access(true, || false, || true, unexpected).is_ok());
+        let mut opened = false;
+        assert!(
+            ensure_access(
+                true,
+                || false,
+                || false,
+                || {
+                    opened = true;
+                    true
+                }
+            )
+            .is_err()
+        );
+        assert!(opened);
+        assert!(
+            ensure_access(true, || false, || false, || false)
+                .unwrap_err()
+                .contains("System Settings")
+        );
     }
 }
 

@@ -118,6 +118,15 @@ function describe(m: LiveMonitor, os: string): { title: string; text: string } {
 				text: "The camera is starting. Face the screen so FaceSentinel can verify you.",
 			};
 		case "verified":
+			if (m.nextCheckSeconds != null) {
+				return {
+					title: "Protection is on",
+					text:
+						m.nextCheckSeconds > 0
+							? `Verified. Next camera check in ${m.nextCheckSeconds} s. Departures during this break are detected at the next check.`
+							: "Starting the next camera check.",
+				};
+			}
 			return {
 				title: "Protection is on",
 				text: "You are verified. Stepping away starts the absence timer. To step away on purpose, choose Pause protection in the tray icon menu.",
@@ -423,7 +432,7 @@ export function App() {
 												{live
 													? describe(live, os).text
 													: mac
-														? "Turn on protection to watch for you with the camera. Your Mac locks when you step away. The first time, macOS asks you to allow FaceSentinel under Accessibility so it can lock the screen."
+														? "For real locking, FaceSentinel opens Accessibility settings if permission is missing. Enable FaceSentinel there, then return and turn on protection."
 														: windows
 															? "Turn on protection to watch for you with the camera. Windows locks your session when you step away."
 															: "Automatic locking is unavailable in this build. Use your system shortcut when you step away."}
@@ -523,7 +532,11 @@ export function App() {
 											<span>
 												Absence profile
 												<strong>
-													{strict ? "Strict · 0.5 s" : "Balanced · 1.5 s"}
+													{strict
+														? "Strict · 0.5 s"
+														: mac
+															? "Balanced · 5 s breaks"
+															: "Balanced · 1.5 s"}
 												</strong>
 											</span>
 											<ChevronRight />
@@ -741,11 +754,23 @@ export function App() {
 															: "Balanced · 1.5 seconds"}
 													</strong>
 													{profile === "strict"
-														? "Faster response to absence."
-														: "More time for brief movements."}
+														? mac
+															? "Continuous camera checks."
+															: "Faster response to absence."
+														: mac
+															? "Camera off for 5 seconds after each solo match."
+															: "More time for brief movements."}
 												</button>
 											))}
 										</div>
+										{mac && (
+											<p>
+												Balanced waits 1.5 seconds after detecting absence. If
+												you leave during a break, detection can take another 5
+												seconds plus camera startup time. Checks stay continuous
+												during meetings and while apps are hidden.
+											</p>
+										)}
 										<small>
 											Changing the profile or startup setting requires{" "}
 											{verifier} verification.

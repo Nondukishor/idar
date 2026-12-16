@@ -217,6 +217,7 @@ fn main() {
         last_failure: None,
         attempts: 0,
         pause_until: None,
+        next_check: None,
         meeting_until: None,
         covered: false,
     };

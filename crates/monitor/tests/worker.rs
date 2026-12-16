@@ -535,3 +535,72 @@ fn mac_wake_cannot_substitute_for_unlock_or_confirm_a_request() {
         ]
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_periodic_camera_break_survives_watchdog_and_restarts_without_frames() {
+    use fs_monitor::watchdog::Watchdog;
+    use fs_security::{Health, Identity, LivenessEvidence, Observation};
+    let clock = Instant::now();
+    let ms = Duration::from_millis;
+    let (tx, rx) = channel();
+    let hooks = || Hooks {
+        notices: tx.clone(),
+        fail: false,
+    };
+    let worker = Worker::spawn(
+        clock,
+        Settings {
+            profile: Profile::BalancedPeriodic,
+            startup: ms(10000),
+            freshness: ms(1000),
+            restore_after: None,
+            bystander: ms(1000),
+            confirmation: ms(3000),
+            retry_delay: ms(500),
+            attempts: 3,
+            max_pause: ms(60000),
+            allow_unavailable_liveness: false,
+        },
+        hooks(),
+        hooks(),
+    )
+    .unwrap();
+    expect(&rx, Notice::Start);
+    let guard = Watchdog::new(ms(1000), clock.elapsed())
+        .unwrap()
+        .spawn(clock, worker.clone(), move || {
+            tx.send(Notice::Request).unwrap();
+        })
+        .unwrap();
+    let captured = clock.elapsed();
+    worker
+        .submit(Event::Sample {
+            captured,
+            sequence: 1,
+            observation: Observation {
+                track_id: 1,
+                identity: Identity::Owner,
+                quality_ok: true,
+                fresh: true,
+                health: Health::Healthy,
+                additional_faces: 0,
+                liveness: Some(LivenessEvidence {
+                    captured,
+                    sequence: 1,
+                    track_id: 1,
+                    verdict: fs_face_engine::Liveness::Live,
+                }),
+            },
+        })
+        .unwrap();
+    expect(&rx, Notice::Stop);
+    let due = worker.status().unwrap().next_check.unwrap();
+    assert_eq!(rx.recv_timeout(ms(6500)).unwrap(), Notice::Start);
+    assert!(clock.elapsed() >= due);
+    assert_eq!(worker.status().unwrap().state, State::Starting);
+    // A real failure to deliver frames after the restart must still lock.
+    expect(&rx, Notice::Request);
+    assert_eq!(worker.status().unwrap().reason, Some(Reason::CameraFailed));
+    drop(guard);
+}

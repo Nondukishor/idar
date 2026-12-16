@@ -604,3 +604,76 @@ fn mac_meeting_keeps_spoof_camera_and_identity_checks_and_can_end_early() {
     p.step(ms(50), extra(50));
     assert_eq!(p.step(ms(200), Tick), Cover);
 }
+
+fn periodic() -> Policy {
+    Policy::start(
+        Settings {
+            profile: Profile::BalancedPeriodic,
+            startup: ms(10000),
+            freshness: ms(1000),
+            restore_after: Some(ms(200)),
+            ..settings()
+        },
+        ms(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn balanced_break_restarts_after_five_seconds_and_preserves_absence_deadline() {
+    let mut p = periodic();
+    assert_eq!(p.step(ms(10), sample(10, owner())), StopCapture);
+    assert_eq!(p.next_deadline(), Some(ms(5010)));
+    assert_eq!(p.step(ms(40), sample(40, owner())), None);
+    assert_eq!(p.step(ms(5009), Tick), None);
+    assert_eq!(p.step(ms(5010), Tick), RestartCapture);
+    assert_eq!(p.status().state, State::Starting);
+    assert_eq!(p.status().next_check, Option::None);
+    for t in [5100, 5700, 6300] {
+        assert_eq!(p.step(ms(t), sample(t, missing())), None);
+        assert_eq!(p.status().state, State::Uncertain);
+    }
+    assert_eq!(p.step(ms(6599), Tick), None);
+    assert_eq!(p.step(ms(6600), Tick), RequestLock);
+    assert_eq!(p.status().reason, Some(Reason::OwnerMissing));
+}
+
+#[test]
+fn balanced_break_requires_live_owner_alone_and_stops_for_meetings() {
+    let mut p = periodic();
+    let mut guest = owner();
+    guest.additional_faces = 1;
+    assert_eq!(p.step(ms(10), sample(10, guest)), None);
+    assert_eq!(p.status().next_check, Option::None);
+    assert_eq!(p.step(ms(160), Tick), Cover);
+    assert_eq!(p.step(ms(200), sample(200, owner())), None);
+    assert_eq!(p.step(ms(400), sample(400, owner())), Uncover);
+    assert_eq!(p.step(ms(410), sample(410, owner())), StopCapture);
+    assert_eq!(p.step(ms(500), AuthorizedMeeting(ms(600))), RestartCapture);
+    assert_eq!(p.step(ms(600), sample(600, owner())), None);
+    assert_eq!(p.status().meeting_until, Some(ms(1100)));
+    assert_eq!(p.step(ms(1100), sample(1100, owner())), StopCapture);
+    assert_eq!(p.step(ms(1110), AuthorizedPause(ms(800))), StopCapture);
+    assert_eq!(p.status().next_check, Option::None);
+    assert_eq!(p.step(ms(1910), Tick), RestartCapture);
+    let mut uncertain = owner();
+    uncertain.liveness = Option::None;
+    assert_eq!(p.step(ms(1920), sample(1920, uncertain)), None);
+    assert_eq!(p.status().next_check, Option::None);
+}
+
+#[test]
+fn balanced_break_cannot_survive_session_changes_or_camera_failure() {
+    let mut p = periodic();
+    for t in [10, 1010, 2010] {
+        assert_eq!(p.step(ms(t), sample(t, owner())), StopCapture);
+        assert_eq!(p.step(ms(t + 1), SessionLocked), StopCapture);
+        assert_eq!(p.next_deadline(), Option::None);
+        assert_eq!(p.step(ms(t + 2), SessionUnlocked), RestartCapture);
+    }
+    assert_eq!(p.step(ms(3010), sample(3010, owner())), StopCapture);
+    p.step(ms(3100), Suspend);
+    assert_eq!(p.step(ms(8100), Tick), None);
+    assert_eq!(p.step(ms(8200), Resume), RestartCapture);
+    assert_eq!(p.step(ms(8210), CameraFailed), RequestLock);
+}

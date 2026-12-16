@@ -49,6 +49,7 @@ export type Monitor = {
 	lastOwnerMs: number | null;
 	/** Seconds left while paused. */
 	pauseSeconds?: number | null;
+	nextCheckSeconds?: number | null;
 };
 export const reasons: Record<string, string> = {
 	startupExpired: "You weren't recognized soon enough after start-up.",

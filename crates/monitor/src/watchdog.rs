@@ -113,7 +113,12 @@ impl Watchdog {
                         fallback();
                         return;
                     }
-                    if let Some(event) = self.check(clock.now())
+                    let now = clock.now();
+                    // Keep supervising the policy thread during a scheduled camera
+                    // break. Re-arm frame deadlines before the next capture starts.
+                    if worker.status().is_some_and(|s| s.next_check.is_some()) {
+                        self.rearm(now);
+                    } else if let Some(event) = self.check(now)
                         && worker.try_submit(event).is_err()
                     {
                         // Retry the same episode on the next poll.
